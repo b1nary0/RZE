@@ -1,7 +1,8 @@
 """A lane's attention hook (lanes skill, step 2 and "Attention highlights").
 
 Run by the lane's Claude session from its --settings file:
-    python3 lane_hook.py <dir> <lane> start     # SessionStart: the lane is working (silent)
+    python3 lane_hook.py <dir> <lane> start     # SessionStart: a new session is working (silent);
+                                                # a resume or compaction keeps the recorded state
     python3 lane_hook.py <dir> <lane> stop      # Stop: the lane finished its turn
     python3 lane_hook.py <dir> <lane> notify    # Notification: only permission prompts count
 and by the lane itself, as the last landing step (the settings file's env sets both):
@@ -74,11 +75,18 @@ elif landed and event in ("start", "stop"):
     if current not in (landed_branch, ""):
         landed, landed_branch = False, None  # on a new issue's branch: an ordinary lane again
 
-state_name = "attention"
+state_name, event_name = "attention", event
 if event == "done":
     state_name, what = "done", None  # silent: the Stop that ends this turn reports it
 elif event == "start":
-    state_name, what = "working", None  # silent: the tab turns orange as soon as the lane starts
+    what = None  # silent
+
+    if data.get("source", "startup") == "startup" or not previous:
+        state_name = "working"  # a new session starts on its prompt: orange at once
+    else:
+        # A resume, a /clear or a compaction doesn't mean the lane is working: Claude Code also
+        # compacts idle sessions, and a resumed one waits for the user. Keep what was recorded.
+        state_name, event_name = previous.get("state", "working"), previous.get("event", event)
 elif event == "stop":
     text = " ".join(last_text().split())[-200:] or "(no text)"
     if landed:
@@ -92,7 +100,7 @@ else:
     what = "needs permission: " + msg
 
 state = {"session": os.environ.get("KONSOLE_DBUS_SESSION", "") or previous.get("session", ""),
-         "transcript": tp, "offset": size(tp), "state": state_name, "event": event,
+         "transcript": tp, "offset": size(tp), "state": state_name, "event": event_name,
          "landed": landed, "landed_branch": landed_branch}
 (root / "state").mkdir(parents=True, exist_ok=True)
 state_file.write_text(json.dumps(state))

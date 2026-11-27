@@ -199,7 +199,9 @@ while True:
             s = json.loads(p.read_text())
         except ValueError:
             continue
-        if s["state"] in ("attention", "done") and answered(s["transcript"], s["offset"]):
+        prompt = s.get("event") == "notify"  # a permission or a question: its tool result is the answer
+
+        if s["state"] in ("attention", "done") and answered(s["transcript"], s["offset"], prompt):
             s["state"] = "working"
             p.write_text(json.dumps(s))
         shell, claude = lane_processes(s["session"]) if s["session"] else ("", [])

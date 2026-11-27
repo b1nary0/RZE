@@ -157,12 +157,12 @@ Tell the user which lanes started (the tab, the session ID and the base). They r
 How a lane tells the coordinator it needs the user, and how its tab shows that. `lane_hook.py` and `watch.py` implement these rules; change the scripts and this section together.
 
 **What counts as needing the user** (`lane_hook.py`, run by the lane's own hooks):
-- **Start** (SessionStart, also on a resume): the lane is working. It records the state `working` silently, so the tab turns orange as soon as the lane's Claude session starts, not at its first Stop.
+- **Start** (SessionStart): a new session (source `startup`) is working. It records the state `working` silently, so the tab turns orange as soon as the lane's Claude session starts, not at its first Stop. A resume, a `/clear` or a compaction keeps the state already recorded: Claude Code also compacts idle sessions, and a resumed one waits for the user, so neither means the lane is working.
 - **Stop**: the lane finished its turn. The event reads `waiting for you: <the end of its last message>` (up to 200 characters).
 - **Notification**: only a **permission prompt** counts (`needs permission: <message>`). Idle reminders are ignored, since they repeat the Stop event.
 - **Done**: the lane runs `python3 <main>/.claude/skills/lanes/lane_hook.py "$LANE_DIR" "$LANE_NAME" done` as its last landing step, once its commit is on the base and its issue is Done and archived (the lane prompt says so). It records the state `done` silently and marks the lane **landed**. From then on every Stop keeps it `done` and reports `free: <the end of its last message>`, even after the user has asked it for more: a landed lane isn't waiting on the user. It stays landed until the lane switches to another issue's branch (the small-items lane starting its next issue). The branch is read from the session's own folder at the first Stop after the done command.
 - Each event (apart from the silent Start and Done) appends one line to `<dir>/attention.log` (`HH:MM <lane> <what>`); each records `<dir>/state/<lane>.json`: the lane's Konsole session (`KONSOLE_DBUS_SESSION`), its transcript, the transcript's size at that moment, the state (`attention` or `done`), and the event.
-- **An answer** is a `user` record in the transcript that carries the user's words. Tool results are stored as `user` records too and don't count (`lane_state.py`).
+- **An answer** is a `user` record in the transcript that carries the user's words. Tool results are stored as `user` records too and don't count after a Stop (`lane_state.py`). While a permission prompt or a question waits (the state came from Notification), its tool result is the answer and does count.
 
 **Tab colours** (`watch.py`, run by the coordinator in the background):
 
