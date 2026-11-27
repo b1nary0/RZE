@@ -8,8 +8,10 @@ def is_answer(record, tool_results=False):
     Tool results are stored as "user" records too; a lane's own commands (the done
     command, for one) must not count as the user answering after a Stop. While a prompt
     waits (a permission, a question), its tool result *is* the answer: pass tool_results.
+    A compaction's summary is stored as a "user" record too (isCompactSummary), and
+    Claude Code also compacts idle sessions: it's never an answer.
     """
-    if record.get("type") != "user" or record.get("isMeta"):
+    if record.get("type") != "user" or record.get("isMeta") or record.get("isCompactSummary"):
         return False
 
     content = record.get("message", {}).get("content")
