@@ -9,9 +9,14 @@ def is_answer(record, tool_results=False):
     command, for one) must not count as the user answering after a Stop. While a prompt
     waits (a permission, a question), its tool result *is* the answer: pass tool_results.
     A compaction's summary is stored as a "user" record too (isCompactSummary), and
-    Claude Code also compacts idle sessions: it's never an answer.
+    Claude Code also compacts idle sessions: it's never an answer. A message from another
+    session (the coordinator's next issue, say) is a meta record whose origin is "peer": it
+    wakes the lane, so it counts.
     """
-    if record.get("type") != "user" or record.get("isMeta") or record.get("isCompactSummary"):
+    if record.get("type") != "user" or record.get("isCompactSummary"):
+        return False
+
+    if record.get("isMeta") and (record.get("origin") or {}).get("kind") != "peer":
         return False
 
     content = record.get("message", {}).get("content")
