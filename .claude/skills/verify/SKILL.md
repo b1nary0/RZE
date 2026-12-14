@@ -24,11 +24,17 @@ A small issue (as `repo.md` defines it) takes the lighter version where a sectio
 ## Rules for every stage
 
 - **The base:** compare against a temporary worktree of the base, made in a fresh `mktemp -d` folder (`git worktree add --detach <that folder>/head <base>`), and remove it afterwards with `git worktree remove <literal path>`.
-- **Fresh folders:** settings, scratch clones and outputs go in fresh `mktemp -d` folders under your session's scratchpad. Never clear an old folder, and never `rm -rf` a path built from a variable or a glob.
+- **Fresh folders:** settings, scratch clones and outputs go in fresh `mktemp -d` folders under your session's scratchpad. Never clear an old folder to reuse it, and never `rm -rf` a path built from a variable or a glob.
+- **Clean up after landing:** once the issue has landed (or is dropped), delete the folders its verification made, each by its literal path: base worktrees (`git worktree remove`), scratch clones, render and mutation folders, benchmark copies. Keep only scripts you'll reuse. The scratchpad is often on a RAM-backed `/tmp`, and one full verification can leave gigabytes. Pictures the user may want to see again are copied somewhere lasting first (ask the coordinator where).
 - **Never write to a real repository** you're testing against: anything that writes uses a scratch clone (`git clone --no-hardlinks <repo> <fresh folder>/…`). A local value such as the test repository comes from the repository's local settings when `verify.md` names one; if it isn't set, stop and ask the user, never guess.
 - **Restore** temporary code (mutation checks, debugging) from a scratchpad copy of the file, never with `git checkout` or `git stash`.
 - **Tests through the runner:** when `verify.md` names a test runner, every test run goes through it, at every stage and while building too, targeted runs included (name the tests), so the lane's tab shows the count (the lanes skill's "Test runs"). Never call the test framework directly.
-- **Timings and performance:** other lanes may be running builds, launches and suites at the same time. Say timings are noisy, and leave A/B performance comparisons until no other lane runs.
+- **Timings and performance:** other lanes may be running builds, launches and suites at the same time.
+  - An A/B comparison measured in one sitting, alternating base and head, gives a ratio that doesn't need a quiet machine. Report it as a ratio.
+  - Absolute timings, or figures compared with a stored baseline, need a **quiet window**. With lanes running, ask the coordinator: send "ready for the window" with how long you need, after your own test runs have finished. Start measuring only on "go", run nothing else meanwhile, and send "timings done" with the figures.
+  - When the coordinator sends "hold" (another lane's window), reply at once with "held" or "nothing running", and start no suite, benchmark, screenshot run or launch until "released".
+  - Figures from a window that something disturbed don't count: measure again.
+  - Without lanes, check yourself that nothing else is measuring or building; if you can't, say the timings are noisy.
 - **Numbers:** report results as numbers where they exist: tests run and passed, runs, timings, pixels that differ.
 - **A stage that fails** stops the report: fix the change, or tell the user what failed and why, before going on.
 

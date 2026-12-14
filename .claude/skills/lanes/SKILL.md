@@ -147,6 +147,13 @@ Tell the user which lanes started (the tab, the session ID and the base). They r
 
 - **Don't relay lane events.** The tab colours tell the user which lane needs them; the coordinator posts no message when a lane stops, asks, or is free, and no summary of lane events. If the user asks what a lane needs, read the end of `<scratchpad>/lanes/attention.log`. The coordinator still speaks up for what only it sees: a wave about to start (work graphs), a lane waiting for a slot, a landing that needs a decision.
 - Tab colours follow the attention highlight rules below.
+- **Quiet windows.** A lane that needs timings asks for a window (the verify skill's "Timings and performance"). Then:
+  1. Send "hold" to every other running lane.
+  2. Wait until **each** has replied "held" or "nothing running". Never open a window on silence: a lane may have started a run before the hold reached it.
+  3. Wait in the background until no test run (`repo.md`'s `Test runs` row) or other benchmark, render or launch is active.
+  4. Send "go" to the lane. On its "timings done", send "released" to the others.
+  - Several requests close together run back to back under one hold.
+  - If a window turns out to have been disturbed, tell the lane; its figures don't count, and it measures again.
 - When the user says a lane has landed, check `git -C <main> log --oneline <base>`. Then start any lane that was waiting for it (step 2).
 - If the user switches the main checkout to another branch while lanes run, lanes started on the old base stop before landing and ask (their prompt says so). New lanes take the new branch as their base.
 - If the user asks about a lane, read its issue in Linear (state, Result note) and `git -C <worktree> log`/`status`. Don't guess.
