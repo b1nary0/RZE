@@ -130,6 +130,17 @@ namespace
 #endif
 		return script;
 	}
+
+	// The lines as one string, each in brackets, so a failed check prints them with their spaces and empty lines
+	std::string BracketLines(const std::vector<std::string>& lines)
+	{
+		std::string text;
+		for (const std::string& line : lines)
+		{
+			text += "[" + line + "]";
+		}
+		return text;
+	}
 }
 
 TEST_CASE("Process::RunScript passes on its stdout and stderr lines and keeps the exit code, or stops reading when asked")
@@ -141,10 +152,10 @@ TEST_CASE("Process::RunScript passes on its stdout and stderr lines and keeps th
 	const Process::OutputLineSink sink([&lines](const std::string& line) { lines.push_back(line); });
 	int exitCode = -1;
 	REQUIRE(Process::RunScript(script.GetAbsolutePath(), sink, Process::StopQuery([]() { return false; }), exitCode));
-	CHECK(lines == std::vector<std::string>{ "one", "two", "three" });
+	CHECK(BracketLines(lines) == "[one][two][three]");
 	CHECK(exitCode == 3);
 
 	lines.clear();
 	REQUIRE(Process::RunScript(script.GetAbsolutePath(), sink, Process::StopQuery([&lines]() { return lines.size() == 1; }), exitCode));
-	CHECK(lines == std::vector<std::string>{ "one" });
+	CHECK(BracketLines(lines) == "[one]");
 }
