@@ -14,6 +14,10 @@ namespace Editor
 	// What VersionSource::Query found
 	struct VersionReport
 	{
+		// This build has no source to check against (e.g. an archived build: its folder has no Version.cpp). Nothing
+		// failed, so FailureReason stays empty and nothing else is set.
+		bool bUnavailable = false;
+
 		// Why the upstream's version couldn't be found, for a person to read (e.g. "No upstream for branch RZE-366");
 		// empty when it was found
 		std::string FailureReason;

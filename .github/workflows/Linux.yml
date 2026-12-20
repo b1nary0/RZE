@@ -70,7 +70,7 @@ jobs:
         path: smoke-out
 
     # Only builds of the main branches are kept. The executables read their data from the source tree (the folder
-    # above _build), so the archive keeps that layout
+    # above _build), so the archive keeps that layout, logo.png included (the splash and the title bar)
     - name: Archive Build
       if: github.ref == 'refs/heads/master' || github.ref == 'refs/heads/look-what-claude-can-do'
       uses: actions/upload-artifact@v7
@@ -82,5 +82,6 @@ jobs:
           RZE/Assets
           RZE/Config
           RZE/ProjectData
+          RZE/logo.png
           !RZE/_build/${{matrix.buildconfig}}/*.a
           !RZE/_build/${{matrix.buildconfig}}/*.log

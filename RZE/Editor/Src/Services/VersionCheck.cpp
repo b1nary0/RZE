@@ -5,8 +5,41 @@
 #include <EngineCore/Async/AsyncOperationManager.h>
 #include <EngineCore/Async/JobAsyncOperation.h>
 
+namespace
+{
+	bool IsUpstreamNewer(const Editor::VersionReport& report)
+	{
+		return report.FailureReason.empty() && Version::GetNumber() < report.Upstream;
+	}
+
+	bool IsLocalNewer(const Editor::VersionReport& report)
+	{
+		return report.bHasLocal && Version::GetNumber() < report.Local;
+	}
+}
+
 namespace Editor
 {
+	EVersionStatus GetVersionStatus(const VersionReport& report)
+	{
+		if (report.bUnavailable)
+		{
+			return EVersionStatus::Unavailable;
+		}
+
+		if (!report.FailureReason.empty())
+		{
+			return EVersionStatus::CheckFailed;
+		}
+
+		if (IsUpstreamNewer(report) || IsLocalNewer(report))
+		{
+			return EVersionStatus::UpdateAvailable;
+		}
+
+		return EVersionStatus::UpToDate;
+	}
+
 	void VersionCheck::Start()
 	{
 		if (m_operation != nullptr && !m_operation->IsFinished())
@@ -45,28 +78,17 @@ namespace Editor
 
 	bool VersionCheck::IsUpstreamNewer() const
 	{
-		return m_report.FailureReason.empty() && Version::GetNumber() < m_report.Upstream;
+		return ::IsUpstreamNewer(m_report);
 	}
 
 	bool VersionCheck::IsLocalNewer() const
 	{
-		return m_report.bHasLocal && Version::GetNumber() < m_report.Local;
+		return ::IsLocalNewer(m_report);
 	}
 
 	void VersionCheck::Finish(const VersionReport& report)
 	{
 		m_report = report;
-		if (!m_report.FailureReason.empty())
-		{
-			m_status = EVersionStatus::CheckFailed;
-		}
-		else if (IsUpstreamNewer() || IsLocalNewer())
-		{
-			m_status = EVersionStatus::UpdateAvailable;
-		}
-		else
-		{
-			m_status = EVersionStatus::UpToDate;
-		}
+		m_status = GetVersionStatus(m_report);
 	}
 }

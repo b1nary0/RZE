@@ -21,8 +21,13 @@ namespace Editor
 		// The upstream or this checkout has a newer version (VersionCheck::IsUpstreamNewer, IsLocalNewer)
 		UpdateAvailable,
 		// The upstream couldn't be checked (VersionReport::FailureReason), whatever this checkout has
-		CheckFailed
+		CheckFailed,
+		// This build has nothing to check against (VersionReport::bUnavailable): shown as nothing, like NotChecked
+		Unavailable
 	};
+
+	// The status a finished check's report gives: Unavailable before CheckFailed, then UpdateAvailable or UpToDate
+	EVersionStatus GetVersionStatus(const VersionReport& report);
 
 	// Whether a newer version than the running build is out: on the branch's upstream, or in this checkout, pulled but
 	// not rebuilt. Asks VersionSource on a background worker. Draws nothing: the title bar shows its status.

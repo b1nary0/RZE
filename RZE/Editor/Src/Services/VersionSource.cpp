@@ -205,7 +205,7 @@ namespace Editor
 			const Filepath versionSource(k_versionSourcePath);
 			if (!versionSource.Exists())
 			{
-				report.FailureReason = "The editor's source isn't here (" + versionSource.GetRelativePath() + ")";
+				report.bUnavailable = true;
 				return report;
 			}
 

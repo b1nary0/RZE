@@ -184,6 +184,7 @@ namespace
 		switch (versionCheck.GetStatus())
 		{
 		case Editor::EVersionStatus::NotChecked:
+		case Editor::EVersionStatus::Unavailable:
 			return std::string();
 
 		case Editor::EVersionStatus::Checking:
@@ -305,7 +306,7 @@ namespace Editor
 		drawList->AddImage(EditorUI::TextureID(logo->GetPlatformObject()), min, ImVec2(min.x + lettersWidth, min.y + height),
 			ImVec2(0.0f, 0.0f), ImVec2(k_logoLettersWidth / dimensions.X(), 1.0f));
 
-		// The version, dimmed, its status icon (once there's something to show), then the divider
+		// The version, dimmed, its status icon (none before a check, or with nothing to check against), then the divider
 		const std::string& version = Version::GetDisplayString();
 		const ImVec2 versionSize = ImGui::CalcTextSize(version.c_str());
 		const float versionLeft = min.x + lettersWidth + std::round(height * k_versionGap);
@@ -313,7 +314,8 @@ namespace Editor
 		drawList->AddText(ImVec2(versionLeft, barCentreY - std::round(versionSize.y * 0.5f)), ImGui::GetColorU32(ImGuiCol_TextDisabled), version.c_str());
 
 		float versionRight = versionLeft + versionSize.x;
-		if (versionCheck.GetStatus() != EVersionStatus::NotChecked)
+		const EVersionStatus versionStatus = versionCheck.GetStatus();
+		if (versionStatus != EVersionStatus::NotChecked && versionStatus != EVersionStatus::Unavailable)
 		{
 			m_versionIconSize = std::round(ImGui::GetFontSize());
 			m_versionIconLeft = std::round(versionRight + height * k_versionIconGap);
@@ -340,6 +342,7 @@ namespace Editor
 		switch (versionCheck.GetStatus())
 		{
 		case EVersionStatus::NotChecked:
+		case EVersionStatus::Unavailable:
 			break;
 		case EVersionStatus::Checking:
 			DrawCheckingIcon(drawList, centre, radius);
