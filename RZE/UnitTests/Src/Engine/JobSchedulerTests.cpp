@@ -2,29 +2,12 @@
 
 #include <EngineCore/Threading/JobSystem/JobScheduler.h>
 
-#include <algorithm>
+#include <TestWait.h>
+
 #include <atomic>
 #include <chrono>
-#include <functional>
 #include <thread>
-
-namespace
-{
-	// Polls until condition holds or a few seconds pass, so a broken scheduler fails the test rather than hanging it
-	bool WaitUntil(const std::function<bool()>& condition)
-	{
-		const auto giveUpAt = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-		while (!condition())
-		{
-			if (std::chrono::steady_clock::now() > giveUpAt)
-			{
-				return false;
-			}
-			std::this_thread::sleep_for(std::chrono::milliseconds(1));
-		}
-		return true;
-	}
-}
+#include <vector>
 
 TEST_CASE("Background jobs never take every worker, so a foreground job still runs while they're busy")
 {
@@ -69,6 +52,145 @@ TEST_CASE("Background jobs never take every worker, so a foreground job still ru
 	scheduler.WaitForIdle();
 	CHECK(runningBackground.load() == 0);
 	CHECK(mostRunningBackground.load() == Threading::JobScheduler::k_maxActiveBackgroundJobs);
+
+	scheduler.ShutDown();
+}
+
+TEST_CASE("ShutDown abandons queued jobs without running them, and returns once the running ones finish")
+{
+	Threading::JobScheduler& scheduler = Threading::JobScheduler::Get();
+	scheduler.Initialize();
+
+	// Every worker held until released, so whatever is pushed next stays queued
+	std::atomic<bool> releaseRunning{ false };
+	std::atomic<U32> runningCount{ 0 };
+	std::vector<Threading::JobHandle> running;
+	for (U32 jobIndex = 0; jobIndex < MAX_WORKER_THREADS; ++jobIndex)
+	{
+		running.push_back(scheduler.PushJob(Threading::Job::Task([&]()
+			{
+				++runningCount;
+				while (!releaseRunning.load())
+				{
+					std::this_thread::sleep_for(std::chrono::milliseconds(1));
+				}
+			})));
+	}
+	CHECK(WaitUntil([&]() { return runningCount.load() == MAX_WORKER_THREADS; }));
+
+	std::atomic<U32> queuedRanCount{ 0 };
+	std::vector<Threading::JobHandle> queued;
+	for (U32 jobIndex = 0; jobIndex < 3; ++jobIndex)
+	{
+		queued.push_back(scheduler.PushJob(Threading::Job::Task([&]() { ++queuedRanCount; })));
+		queued.push_back(scheduler.PushJob(Threading::Job::Task([&]() { ++queuedRanCount; }), Threading::EJobLane::Background));
+	}
+	CHECK(scheduler.GetQueueSize() == queued.size());
+
+	// ShutDown waits for the running jobs, so it's called from another thread while they're held
+	std::atomic<bool> hasShutDown{ false };
+	std::thread shutDownThread([&]()
+		{
+			scheduler.ShutDown();
+			hasShutDown = true;
+		});
+
+	// The queues are emptied before it waits
+	CHECK(WaitUntil([&]() { return scheduler.GetQueueSize() == 0; }));
+	for (const Threading::JobHandle& handle : queued)
+	{
+		CHECK(handle.IsComplete());
+		CHECK(handle.WasAbandoned());
+	}
+	for (const Threading::JobHandle& handle : running)
+	{
+		CHECK_FALSE(handle.IsComplete());
+	}
+	CHECK_FALSE(hasShutDown.load());
+
+	releaseRunning = true;
+	shutDownThread.join();
+
+	CHECK(hasShutDown.load());
+	for (const Threading::JobHandle& handle : running)
+	{
+		CHECK(handle.IsComplete());
+		CHECK_FALSE(handle.WasAbandoned());
+	}
+	CHECK(queuedRanCount.load() == 0);
+
+	// Waiting on an abandoned job returns straight away. Wait has no time limit, so only if it was abandoned at all.
+	if (queued.front().WasAbandoned())
+	{
+		scheduler.Wait(queued.front());
+	}
+}
+
+TEST_CASE("A job pushed while the scheduler isn't running is abandoned, and a restarted scheduler runs jobs again")
+{
+	Threading::JobScheduler& scheduler = Threading::JobScheduler::Get();
+
+	std::atomic<bool> beforeStartRan{ false };
+	const Threading::JobHandle beforeStart = scheduler.PushJob(Threading::Job::Task([&]() { beforeStartRan = true; }));
+	CHECK(beforeStart.IsComplete());
+	CHECK(beforeStart.WasAbandoned());
+
+	scheduler.Initialize();
+	scheduler.ShutDown();
+	scheduler.Initialize();
+
+	std::atomic<bool> afterRestartRan{ false };
+	const Threading::JobHandle afterRestart = scheduler.PushJob(Threading::Job::Task([&]() { afterRestartRan = true; }));
+	CHECK(WaitUntil([&afterRestart]() { return afterRestart.IsComplete(); }));
+	CHECK(afterRestartRan.load());
+	CHECK_FALSE(afterRestart.WasAbandoned());
+
+	scheduler.ShutDown();
+
+	std::atomic<bool> afterShutDownRan{ false };
+	const Threading::JobHandle afterShutDown = scheduler.PushJob(Threading::Job::Task([&]() { afterShutDownRan = true; }));
+	CHECK(afterShutDown.WasAbandoned());
+	CHECK_FALSE(beforeStartRan.load());
+	CHECK_FALSE(afterShutDownRan.load());
+}
+
+TEST_CASE("WaitForIdle returns once both lanes are empty and no job is running, jobs pushed by jobs included")
+{
+	Threading::JobScheduler& scheduler = Threading::JobScheduler::Get();
+	scheduler.Initialize();
+
+	constexpr U32 k_jobsPerLane = 6;
+	std::atomic<U32> finishedCount{ 0 };
+	for (U32 jobIndex = 0; jobIndex < k_jobsPerLane; ++jobIndex)
+	{
+		scheduler.PushJob(Threading::Job::Task([&]()
+			{
+				std::this_thread::sleep_for(std::chrono::milliseconds(2));
+				++finishedCount;
+			}));
+		scheduler.PushJob(Threading::Job::Task([&]()
+			{
+				std::this_thread::sleep_for(std::chrono::milliseconds(2));
+				++finishedCount;
+			}), Threading::EJobLane::Background);
+	}
+
+	// Queues a job in the other lane as it ends, so the scheduler is never idle in between
+	std::atomic<bool> followUpRan{ false };
+	scheduler.PushJob(Threading::Job::Task([&]()
+		{
+			std::this_thread::sleep_for(std::chrono::milliseconds(5));
+			scheduler.PushJob(Threading::Job::Task([&]()
+				{
+					std::this_thread::sleep_for(std::chrono::milliseconds(5));
+					followUpRan = true;
+				}), Threading::EJobLane::Background);
+		}));
+
+	scheduler.WaitForIdle();
+	CHECK(finishedCount.load() == 2 * k_jobsPerLane);
+	CHECK(followUpRan.load());
+	CHECK(scheduler.GetQueueSize() == 0);
 
 	scheduler.ShutDown();
 }

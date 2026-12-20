@@ -8,7 +8,7 @@ namespace
 	// CI reads these three lines (.github/scripts/read_version.py): keep each as "constexpr int k_<part> = <number>;"
 	constexpr int k_major = 0;
 	constexpr int k_minor = 9;
-	constexpr int k_patch = 0;
+	constexpr int k_patch = 1;
 }
 
 namespace Version
