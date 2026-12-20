@@ -29,6 +29,7 @@ Each line has a level (`Debug::ELogLevel`), and each level has a stream form and
 
 - The stream form takes a stream expression (`RZE_LOG_WARNING("Loaded " << count << " of " << total << " meshes")`), with no length limit. The `printf` form takes `printf` formatting (`RZE_LOG_ARGS("Render pipeline: %s", order.c_str())`), up to 1024 characters, so text that could be long (a shader compiler's output) goes through the stream form.
 - Every macro calls `Debug::Log(level, text)`. It writes the line to stdout and to the session's log file under `Logs\`, each starting with the level (`[Debug] `, `[Info] `, `[Warning] `, `[Error] `), and passes it to the **log sink** without the prefix.
+- Every log file starts with the version and platform (`[Info] v0.9.0 (Linux)`). `RZE_Engine::Init` writes it with `Debug::Log` directly rather than a macro, so it's there in Retail too, where the macros compile to nothing and it's the file's only line. It comes before the sink is set, so the Log panel doesn't show it.
 - The engine sets the sink (`Debug::SetLogSink`) at start-up. Its `TraceLogLine` puts each line on its level's channel in `DebugServices`, which is what the Editor's Log panel shows, so there the colour says the level instead of a prefix. Lines logged on worker threads are posted to the main thread first, so `DebugServices` is only ever written from one thread.
 - A failed assert is logged at Error (see Asserts, below).
 - stdout only shows up when the process has a console; see [The console](#the-console).

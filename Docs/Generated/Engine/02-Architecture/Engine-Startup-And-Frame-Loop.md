@@ -63,7 +63,7 @@ flowchart TD
 
 1. **Taking the application.** `Run()` calls the callback first, so start-up can ask the application what it needs (its splash screen image) before it's initialized in `PostInit()`.
 2. **`Init()`**:
-   - `Debug::CreateLogFile()`, `DebugServices::Get().Initialize()`
+   - `Debug::CreateLogFile()`, then the log file's first line, the version and platform (`v0.9.0 (Linux)`, from `EngineCore/Version.h` and `Platform::k_name`), with `Debug::Log` so Retail logs it too; then `DebugServices::Get().Initialize()`
    - `Threading::MainThreadDispatcher::Get().Initialize()` (records the main thread's ID), then `Debug::SetLogSink(&TraceLogLine)` so every `RZE_LOG` line also reaches `DebugServices`, on its level's channel ([Debug-Services-And-Logging.md](../06-Platform-And-Infrastructure/Debug-Services-And-Logging.md))
    - `Threading::JobScheduler::Get().Initialize()`, then `m_asyncOperationManager.Initialize()` ([Threading-And-Jobs.md](../06-Platform-And-Infrastructure/Threading-And-Jobs.md))
    - `LoadEngineConfig()` — loads `Config/Engine.ini` as an `EngineConfig` resource

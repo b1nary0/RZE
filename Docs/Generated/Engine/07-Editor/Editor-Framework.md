@@ -321,6 +321,7 @@ Rules:
 - **Toolbars:** `ScopedToolbarSpacing` (tight spacing within a group) and `ToolbarGroupSeparator` (a separator with gaps), used by the SceneView's menu bar.
 - **Property tables:** `BeginPropertyTable` / `PropertyRow` / `EndPropertyTable` and `CalcLabelColumnWidth`, the label/value layout of the Object Inspector. Labels too long for their column show in full on hover. `PushPropertyRowClipRect(bottom)` lets something in the label column run across the whole row (a list element's heading) while keeping it inside the table's visible area; a plain `ImGui::PushClipRect(..., false)` would draw it over whatever is below the window.
 - **Tree nodes:** `TreeNode(id, flags, format, ...)`, in place of `ImGui::TreeNodeEx`; see below.
+- **Hand-drawn dividers:** `AddVerticalDivider(drawList, min, max)` fills min..max with rounded ends in `EditorStyle::k_dividerColour`, for UI drawn straight into a draw list (the title bar's divider after the logo and version). Unlike `ToolbarGroupSeparator`, it doesn't take part in layout: the caller places it.
 - **Images:** `TextureID(handle)`, the ID to pass `ImGui::Image`, `ImDrawList::AddImage` and the like. It keeps the texture alive for as long as the UI drawn this frame is rendered, so a texture released while it's on screen doesn't go from under the render thread ([Low-Level-Renderer-Module.md](../04-Rendering/Low-Level-Renderer-Module.md#imgui-iimguirenderer)).
 
 ### Style
@@ -330,6 +331,7 @@ The editor's shared colours and metrics are in `EditorStyle` (`UI\Framework\Edit
 - the accent and its hovered and active shades: `k_accentColour` and the two shade constants
 - labels: `k_labelColour`
 - the status colours: `k_okColour`, `k_runningColour`, `k_warningColour`, `k_errorColour`
+- hand-drawn dividers: `k_dividerColour`, the slate of the logo's divider
 - the corner rounding: `k_cornerRounding`
 
 `EditorStyle::Apply()` sets ImGui's style from them once, at start-up. The status colours serve the tasks (`TaskColours` picks one per task status), the render command memory's pressure in the status bar, and error text such as a file name that can't be used. Panels use these constants rather than their own literals, so a colour changes in one place.

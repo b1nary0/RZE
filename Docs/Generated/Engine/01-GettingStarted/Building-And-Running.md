@@ -151,6 +151,9 @@ has.
 - **Matrix:** each configuration is its own job, and one failing doesn't cancel the others (`fail-fast: false`).
 - **Superseded runs:** a newer push to the same branch or pull request cancels the run before it.
 - **Time limit:** a hung job stops after 30 minutes on Linux, 60 on Windows.
+- **Version:** right after the checkout, `.github/scripts/read_version.py` reads RZE's version from
+  `RZE/Engine/Src/EngineCore/Version.cpp` and sets `RZE_VERSION` for the artifact names. It fails the job if a part is
+  missing or appears twice.
 - **Failures:** a failing unit test fails the job, and so does a source the burner can't import (it exits with 1), or
   an Editor that fails the smoke test (below).
 
@@ -166,7 +169,8 @@ has.
 
 Only runs on `master` and `look-what-claude-can-do` upload an archive, one per configuration (about 350-400 MB each,
 mostly `RZE/Assets`), kept for 14 days. The executables read their data from the source tree, so the archive keeps
-that layout.
+that layout. Archives are named `RZE v<version> (run <n>) - <OS> - <config>` and smoke-test artifacts
+`Editor smoke test v<version> (run <n>) - <OS> - <config>`: the run number tells apart the many runs of one version.
 
 ### Editor smoke test
 
