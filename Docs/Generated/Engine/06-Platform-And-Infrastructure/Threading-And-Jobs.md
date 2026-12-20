@@ -72,3 +72,4 @@ A shared, cooperative cancel flag. Copies share state, so it can be captured by 
 - `Engine\Src\EngineCore\Threading\Threading.h`, `MainThreadDispatcher.h/.cpp`, `CancellationToken.h`
 - `Engine\Src\EngineCore\Threading\JobSystem\Job.h/.cpp`, `WorkerThread.h/.cpp`, `JobScheduler.h/.cpp`
 - `Engine\Src\EngineCore\Async\` — operations built on top of the job system
+- Tests: `UnitTests\Src\Engine\MainThreadDispatcherTests.cpp` (posting order, posts made while draining, posts from several threads, `ShutDown`), `JobSchedulerTests.cpp` (background lane limit, shutdown abandoning queued jobs, restart, `WaitForIdle`), `CancellationTokenTests.cpp`, `JobAsyncOperationTests.cpp`. Each cross-thread wait in them gives up after 5 s (`UnitTests\Src\TestWait.h`), so a broken hand-off fails a test instead of hanging the run.
