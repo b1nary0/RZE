@@ -14,6 +14,7 @@
 #include <Services/SceneDocument.h>
 #include <Services/ThumbnailRenderer.h>
 #include <Services/UndoHistory.h>
+#include <Services/VersionCheck.h>
 
 #include <UI/Modals/FileBrowserModal.h>
 #include <UI/Modals/UnsavedChangesPrompt.h>
@@ -82,6 +83,8 @@ namespace Editor
 		SceneDocument& GetSceneDocument() { return m_sceneDocument; }
 		const SceneDocument& GetSceneDocument() const { return m_sceneDocument; }
 		GameBuilder& GetGameBuilder() { return m_gameBuilder; }
+		// Whether a newer version is out, for the title bar
+		VersionCheck& GetVersionCheck() { return m_versionCheck; }
 		GameObjectClipboard& GetClipboard() { return m_clipboard; }
 		// Renders scene and mesh thumbnails in the background
 		ThumbnailRenderer& GetThumbnails() { return m_thumbnails; }
@@ -119,6 +122,7 @@ namespace Editor
 		ThumbnailRenderer m_thumbnails;
 		ProjectWatcher m_projectWatcher;
 		GameBuilder m_gameBuilder;
+		VersionCheck m_versionCheck;
 		GameObjectClipboard m_clipboard;
 		CommandQueue m_commands;
 		UndoHistory m_undoHistory;

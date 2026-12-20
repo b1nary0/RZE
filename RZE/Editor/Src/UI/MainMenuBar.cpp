@@ -136,7 +136,7 @@ namespace Editor
 			menuStyle.DrawList->ChannelsSplit(2);
 			menuStyle.DrawList->ChannelsSetCurrent(k_contentChannel);
 
-			m_titleBar.Begin(window);
+			m_titleBar.Begin(window, context.GetVersionCheck());
 
 			const float menusLeft = ImGui::GetCursorScreenPos().x;
 			if (BeginBarMenu(menuStyle, "File"))
@@ -164,7 +164,7 @@ namespace Editor
 			}
 			m_titleBar.AddControl(menusLeft, ImGui::GetCursorScreenPos().x);
 
-			m_titleBar.End(window);
+			m_titleBar.End(window, context.GetVersionCheck());
 			menuStyle.DrawList->ChannelsMerge();
 
 			ImGui::EndMainMenuBar();

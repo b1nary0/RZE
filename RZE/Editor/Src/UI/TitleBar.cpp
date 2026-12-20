@@ -1,6 +1,9 @@
 #include <UI/TitleBar.h>
 
+#include <UI/Framework/EditorStyle.h>
 #include <UI/Framework/EditorUI.h>
+
+#include <Services/VersionCheck.h>
 
 #include <RZE.h>
 
@@ -8,6 +11,7 @@
 
 #include <Graphics/Texture2D.h>
 
+#include <Utils/Math/Math.h>
 #include <Utils/Platform/Filepath.h>
 
 #include <Windowing/Window.h>
@@ -27,6 +31,11 @@ namespace
 	constexpr float k_logoLettersWidth = 108.0f;
 	// Space between the letters and the version, as a fraction of the logo's height
 	constexpr float k_versionGap = 0.25f;
+	// Space between the version and its status icon, as a fraction of the logo's height
+	constexpr float k_versionIconGap = 0.25f;
+	// The status icon's spinner, while a check runs: turns a second, and an arc this much of a circle
+	constexpr float k_spinnerTurnsPerSecond = 1.0f;
+	constexpr float k_spinnerArc = 0.75f;
 	// Space either side of the divider, as a fraction of the logo's height: as logo.png has it
 	constexpr float k_dividerGap = 1.0f / 3.0f;
 	// The divider's height and thickness, as fractions of the logo's height: as logo.png has it (34 and 4 of 48)
@@ -108,6 +117,107 @@ namespace
 		}
 	}
 
+	// Lines on the version icon, for a circle of radius
+	float GetIconLineThickness(float radius)
+	{
+		return std::max(1.5f, radius * 0.22f);
+	}
+
+	// A white check on a green circle
+	void DrawUpToDateIcon(ImDrawList* drawList, const ImVec2& centre, float radius)
+	{
+		drawList->AddCircleFilled(centre, radius, ImGui::GetColorU32(Editor::EditorStyle::k_upToDateIconColour));
+		const ImVec2 points[] = {
+			ImVec2(centre.x - radius * 0.45f, centre.y + radius * 0.02f),
+			ImVec2(centre.x - radius * 0.12f, centre.y + radius * 0.34f),
+			ImVec2(centre.x + radius * 0.46f, centre.y - radius * 0.30f)
+		};
+		drawList->AddPolyline(points, 3, ImGui::GetColorU32(Editor::EditorStyle::k_iconGlyphLightColour), ImDrawFlags_None, GetIconLineThickness(radius));
+	}
+
+	// A white up arrow on an orange circle
+	void DrawUpdateAvailableIcon(ImDrawList* drawList, const ImVec2& centre, float radius)
+	{
+		drawList->AddCircleFilled(centre, radius, ImGui::GetColorU32(Editor::EditorStyle::k_updateAvailableIconColour));
+		const ImU32 glyph = ImGui::GetColorU32(Editor::EditorStyle::k_iconGlyphLightColour);
+		const float thickness = GetIconLineThickness(radius);
+		const ImVec2 tip(centre.x, centre.y - radius * 0.50f);
+		drawList->AddLine(ImVec2(centre.x, centre.y + radius * 0.52f), ImVec2(centre.x, tip.y + thickness * 0.5f), glyph, thickness);
+		const ImVec2 head[] = {
+			ImVec2(centre.x - radius * 0.40f, centre.y - radius * 0.08f),
+			tip,
+			ImVec2(centre.x + radius * 0.40f, centre.y - radius * 0.08f)
+		};
+		drawList->AddPolyline(head, 3, glyph, ImDrawFlags_None, thickness);
+	}
+
+	// A dark "!" on a yellow triangle, as wide as the circles
+	void DrawCheckFailedIcon(ImDrawList* drawList, const ImVec2& centre, float radius)
+	{
+		// Equilateral, and a little lower than centred, so it looks centred
+		const float height = radius * 1.732f;
+		const float top = centre.y - height * 0.55f;
+		const float bottom = top + height;
+		drawList->AddTriangleFilled(ImVec2(centre.x, top), ImVec2(centre.x + radius, bottom), ImVec2(centre.x - radius, bottom),
+			ImGui::GetColorU32(Editor::EditorStyle::k_checkFailedIconColour));
+
+		const ImU32 glyph = ImGui::GetColorU32(Editor::EditorStyle::k_iconGlyphDarkColour);
+		const float thickness = GetIconLineThickness(radius);
+		drawList->AddLine(ImVec2(centre.x, top + height * 0.36f), ImVec2(centre.x, top + height * 0.70f), glyph, thickness);
+		drawList->AddCircleFilled(ImVec2(centre.x, top + height * 0.84f), thickness * 0.6f, glyph);
+	}
+
+	// A turning arc, while a check runs
+	void DrawCheckingIcon(ImDrawList* drawList, const ImVec2& centre, float radius)
+	{
+		const float start = static_cast<float>(ImGui::GetTime()) * k_spinnerTurnsPerSecond * 2.0f * MathUtils::Pi;
+		drawList->PathArcTo(centre, radius * 0.8f, start, start + k_spinnerArc * 2.0f * MathUtils::Pi);
+		drawList->PathStroke(ImGui::GetColorU32(ImGuiCol_TextDisabled), ImDrawFlags_None, GetIconLineThickness(radius));
+	}
+
+	// "Couldn't check: <reason>", the local version's line, and so on: a line each
+	std::string GetVersionTooltip(const Editor::VersionCheck& versionCheck)
+	{
+		const Editor::VersionReport& report = versionCheck.GetReport();
+		const std::string localLine = Version::ToDisplayString(report.Local) + " is in this checkout: rebuild to run it";
+		std::string text;
+		switch (versionCheck.GetStatus())
+		{
+		case Editor::EVersionStatus::NotChecked:
+			return std::string();
+
+		case Editor::EVersionStatus::Checking:
+			return "Looking for a newer version...";
+
+		case Editor::EVersionStatus::UpToDate:
+			text = "Up to date: " + Version::GetDisplayString() + " (" + report.UpstreamName + ")";
+			break;
+
+		case Editor::EVersionStatus::UpdateAvailable:
+			if (versionCheck.IsUpstreamNewer())
+			{
+				text = Version::ToDisplayString(report.Upstream) + " is on " + report.UpstreamName + "\n";
+			}
+
+			if (versionCheck.IsLocalNewer())
+			{
+				text += localLine + "\n";
+			}
+
+			text += "Running " + Version::GetDisplayString();
+			break;
+
+		case Editor::EVersionStatus::CheckFailed:
+			text = "Couldn't look for a newer version: " + report.FailureReason;
+			if (versionCheck.IsLocalNewer())
+			{
+				text += "\n" + localLine;
+			}
+			break;
+		}
+		return text + "\nClick to check again";
+	}
+
 	// A button the bar's height, with its glyph drawn in the middle. True when it's clicked.
 	bool WindowButton(const char* id, EWindowButton button, const ImVec2& min, const ImVec2& max, float dpiScale, bool isWindowFocused)
 	{
@@ -145,10 +255,11 @@ namespace Editor
 		m_logo = ResourceHandle::EmptyHandle();
 	}
 
-	void TitleBar::Begin(const Window& window)
+	void TitleBar::Begin(const Window& window, const VersionCheck& versionCheck)
 	{
 		m_layout = TitleBarLayout();
-		DrawLogo(window);
+		m_versionIconSize = 0.0f;
+		DrawLogo(window, versionCheck);
 	}
 
 	void TitleBar::AddControl(float left, float right)
@@ -156,11 +267,13 @@ namespace Editor
 		m_layout.Controls.push_back(ToClientRect(ImVec2(left, GetBarMin().y), ImVec2(right, GetBarMax().y)));
 	}
 
-	void TitleBar::End(Window& window)
+	void TitleBar::End(Window& window, VersionCheck& versionCheck)
 	{
 		const float buttonsLeft = GetBarMax().x - 3.0f * std::round(k_buttonWidth * window.GetDpiScale());
 		DrawTitle(window, buttonsLeft);
 		DrawWindowButtons(window);
+		// After the title, which starts where the menus left the cursor
+		UpdateVersionIcon(versionCheck);
 
 		m_layout.Height = ToClientRect(GetBarMin(), GetBarMax()).Bottom;
 		// Clicks on the bar close an open menu, rather than moving the window with the menu left open
@@ -171,7 +284,7 @@ namespace Editor
 		window.SetTitleBarLayout(std::move(m_layout));
 	}
 
-	void TitleBar::DrawLogo(const Window& window)
+	void TitleBar::DrawLogo(const Window& window, const VersionCheck& versionCheck)
 	{
 		const Texture2D* const logo = m_logo.IsValid() ? RZE().GetResourceHandler().GetResource<Texture2D>(m_logo) : nullptr;
 		if (logo == nullptr || !logo->IsOnGPU())
@@ -192,21 +305,80 @@ namespace Editor
 		drawList->AddImage(EditorUI::TextureID(logo->GetPlatformObject()), min, ImVec2(min.x + lettersWidth, min.y + height),
 			ImVec2(0.0f, 0.0f), ImVec2(k_logoLettersWidth / dimensions.X(), 1.0f));
 
-		// The version, dimmed, then the divider
+		// The version, dimmed, its status icon (once there's something to show), then the divider
 		const std::string& version = Version::GetDisplayString();
 		const ImVec2 versionSize = ImGui::CalcTextSize(version.c_str());
 		const float versionLeft = min.x + lettersWidth + std::round(height * k_versionGap);
 		const float barCentreY = std::round(barMin.y + barHeight * 0.5f);
 		drawList->AddText(ImVec2(versionLeft, barCentreY - std::round(versionSize.y * 0.5f)), ImGui::GetColorU32(ImGuiCol_TextDisabled), version.c_str());
 
+		float versionRight = versionLeft + versionSize.x;
+		if (versionCheck.GetStatus() != EVersionStatus::NotChecked)
+		{
+			m_versionIconSize = std::round(ImGui::GetFontSize());
+			m_versionIconLeft = std::round(versionRight + height * k_versionIconGap);
+			m_versionIconTop = std::round(barCentreY - m_versionIconSize * 0.5f);
+			DrawVersionIcon(versionCheck);
+			versionRight = m_versionIconLeft + m_versionIconSize;
+		}
+
 		const float dividerThickness = std::max(1.0f, std::round(height * k_dividerThickness));
-		const float dividerLeft = std::round(versionLeft + versionSize.x + height * k_dividerGap);
+		const float dividerLeft = std::round(versionRight + height * k_dividerGap);
 		const float dividerHalfHeight = std::round(height * k_dividerHeight * 0.5f);
 		EditorUI::AddVerticalDivider(drawList, ImVec2(dividerLeft, barCentreY - dividerHalfHeight), ImVec2(dividerLeft + dividerThickness, barCentreY + dividerHalfHeight));
 
 		// Moves the menus along past it. A menu in the bar puts its label half the item spacing past the cursor.
 		const float menusLeft = dividerLeft + dividerThickness + std::round(height * k_dividerGap) - std::floor(ImGui::GetStyle().ItemSpacing.x * 0.5f);
 		ImGui::SetCursorScreenPos(ImVec2(menusLeft, ImGui::GetCursorScreenPos().y));
+	}
+
+	void TitleBar::DrawVersionIcon(const VersionCheck& versionCheck) const
+	{
+		const float radius = m_versionIconSize * 0.5f;
+		const ImVec2 centre(m_versionIconLeft + radius, m_versionIconTop + radius);
+		ImDrawList* const drawList = ImGui::GetWindowDrawList();
+		switch (versionCheck.GetStatus())
+		{
+		case EVersionStatus::NotChecked:
+			break;
+		case EVersionStatus::Checking:
+			DrawCheckingIcon(drawList, centre, radius);
+			break;
+		case EVersionStatus::UpToDate:
+			DrawUpToDateIcon(drawList, centre, radius);
+			break;
+		case EVersionStatus::UpdateAvailable:
+			DrawUpdateAvailableIcon(drawList, centre, radius);
+			break;
+		case EVersionStatus::CheckFailed:
+			DrawCheckFailedIcon(drawList, centre, radius);
+			break;
+		}
+	}
+
+	void TitleBar::UpdateVersionIcon(VersionCheck& versionCheck)
+	{
+		if (m_versionIconSize <= 0.0f)
+		{
+			return;
+		}
+
+		const ImVec2 min(m_versionIconLeft, m_versionIconTop);
+		const ImVec2 max(m_versionIconLeft + m_versionIconSize, m_versionIconTop + m_versionIconSize);
+		ImGui::SetCursorScreenPos(min);
+		const bool isClicked = ImGui::InvisibleButton("##VersionStatus", ImVec2(m_versionIconSize, m_versionIconSize));
+		m_layout.Controls.push_back(ToClientRect(min, max));
+
+		if (ImGui::IsItemHovered())
+		{
+			ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+			ImGui::SetTooltip("%s", GetVersionTooltip(versionCheck).c_str());
+		}
+
+		if (isClicked)
+		{
+			versionCheck.Start();
+		}
 	}
 
 	void TitleBar::DrawTitle(const Window& window, float right)

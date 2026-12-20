@@ -95,6 +95,7 @@ namespace Editor
 		// Nothing can restore what's left from a session that didn't close cleanly
 		AssetFiles::EmptyTrash();
 		m_context.GetProjectWatcher().Start();
+		m_context.GetVersionCheck().Start();
 
 #ifdef RZE_ASSERTS_ENABLED
 		// Undo only sees changes made through commands, so catch anything that changes the scene's objects another way

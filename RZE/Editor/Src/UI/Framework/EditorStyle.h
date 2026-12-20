@@ -26,6 +26,15 @@ namespace Editor
 		// Failed or full, and what's wrong with something typed, e.g. a file name that can't be used
 		constexpr ImVec4 k_errorColour = ImVec4(1.0f, 0.42f, 0.36f, 1.0f);
 
+		// The version status icon in the title bar (VersionCheck): shapes filled behind a glyph, so deeper than the
+		// text colours above, which sit on the dark background themselves
+		constexpr ImVec4 k_upToDateIconColour = ImVec4(0.22f, 0.62f, 0.33f, 1.0f);
+		constexpr ImVec4 k_updateAvailableIconColour = ImVec4(0.93f, 0.48f, 0.12f, 1.0f);
+		constexpr ImVec4 k_checkFailedIconColour = ImVec4(0.96f, 0.78f, 0.16f, 1.0f);
+		// The glyph on the green and orange circles, and on the yellow triangle
+		constexpr ImVec4 k_iconGlyphLightColour = ImVec4(1.0f, 1.0f, 1.0f, 1.0f);
+		constexpr ImVec4 k_iconGlyphDarkColour = ImVec4(0.10f, 0.10f, 0.11f, 1.0f);
+
 		// A hand-drawn divider (EditorUI::AddVerticalDivider): the slate of the logo's own divider
 		constexpr ImVec4 k_dividerColour = ImVec4(100.0f / 255.0f, 115.0f / 255.0f, 137.0f / 255.0f, 1.0f);
 
