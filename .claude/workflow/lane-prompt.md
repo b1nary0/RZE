@@ -34,12 +34,12 @@ Then:
 2. **Plan:** in implementation order. Wait for the user to say "start".
 3. **Build:** set the issue In Progress, and its parent too, if any.
 4. **Verify:** follow the `verify` skill (/home/JPOD/dev/RZE/.claude/skills/verify/SKILL.md) with this repository's /home/JPOD/dev/RZE/.claude/workflow/verify.md. Read both when you get to this step: they're always the current ones.
-5. **Report:** set the issue In Review and add a "**Result (date, uncommitted):**" note. Give the commit subject and description, and wait.
+5. **Report:** set the issue In Review and add a "**Result (date, uncommitted):**" note. Give the commit subject and description. Ask the user to call the version bump, MINOR, PATCH or none, as a prompt with your recommendation (linear.md, "The version"); if the commit changes only tests, tools, CI or docs, don't ask: say "no bump: tests, tools or docs only". Then wait.
 6. **Commit** only when the user says "commit". Then:
    - Check the main checkout is still on `{{BASE}}` (`git -C /home/JPOD/dev/RZE branch --show-current`). If it isn't, stop and ask the user.
    - `git rebase {{BASE}}`, resolving conflicts if it moved (other lanes land on it too). Rebuild and rerun the tests once (verify.md, stages 1 and 2: the rerun before landing).
-   - Bump the version in `RZE/Engine/Src/EngineCore/Version.cpp` from `{{BASE}}`'s, by the issue's type label (linear.md, "The version"): Feature → MINOR (PATCH 0); Bug, Improvement → PATCH; Investigation → PATCH only if it changes code. Rebuild after the bump (it recompiles one file).
-   - One commit in RZE's style, `<Area>: <subject>` (no issue ID in the subject), the bump included, whose description ends with a link to the issue and the line `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. Stage only the files the commit is about. Check `git log -1`.
+   - Bump the version in `RZE/Engine/Src/EngineCore/Version.cpp` from `{{BASE}}`'s, as the user called it at the Report step (linear.md, "The version"): MINOR (PATCH back to 0), PATCH, or none. Rebuild after a bump (it recompiles one file).
+   - One commit in RZE's style, `<Area>: <subject>` (no issue ID in the subject), the bump (if any) included, whose description ends with a link to the issue and the line `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. Stage only the files the commit is about. Check `git log -1`.
    - Land it: `git -C /home/JPOD/dev/RZE merge --ff-only {{LANE}}`. If that fails because `{{BASE}}` moved, rebase again, rebuild, rerun the tests and retry. If it fails because the main checkout's uncommitted files overlap your commit, stop and tell the user.
    - Never force anything, never merge non-fast-forward, never commit in the main checkout, never push.
    - Set the issue Done, and replace "uncommitted" with the hash now on `{{BASE}}` and the version (`**Result (date, <hash>, v<version>):**`). Then run the archive sweep: `python3 /home/JPOD/dev/RZE/.claude/skills/linear/archive_closed.py --team RZE`.

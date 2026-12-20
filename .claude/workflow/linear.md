@@ -68,9 +68,10 @@ The rules in CLAUDE.md ("Working together") apply; in Linear terms:
 3. **Build:** set the issue **In Progress**, and its parent too.
 4. **Verify:** the `verify` skill, with `.claude/workflow/verify.md`.
 5. **Report:** set it **In Review**. Add `**Result (date, uncommitted):**` before the Notes: what was done, changes from
-   the Decisions, and the results. Give the commit subject and description, and wait.
+   the Decisions, and the results. Give the commit subject and description, ask the user to call the version bump
+   (below), and wait.
 6. **Commit** only when told ("commit"):
-   - **bump the version** in the same commit (below), after the rebase
+   - **bump the version** as the user called it, in the same commit, after the rebase
    - RZE's subject style, `<Area>: <subject>` (e.g. `Mesh pass performance S2: batches sorted by state`), no issue ID
      in the subject; the description ends with a link to the issue and the Co-Authored-By line
    - check `git log -1`, set the issue **Done**, and replace "uncommitted" with the hash and the version:
@@ -82,21 +83,22 @@ The rules in CLAUDE.md ("Working together") apply; in Linear terms:
 ## The version
 
 RZE has one version for the whole repository, MAJOR.MINOR.PATCH, in `RZE/Engine/Src/EngineCore/Version.cpp`
-(`k_major`, `k_minor`, `k_patch`). Each issue's commit bumps it, by the issue's type label:
-- Feature: MINOR, and PATCH back to 0
-- Bug, Improvement: PATCH
-- Investigation: PATCH only if its commit changes code
-- A commit with no issue (workflow, docs, skill syncs): no bump
+(`k_major`, `k_minor`, `k_patch`). A bump means shipped behaviour changed: the engine, the editor or a game behaves
+differently (a fix, a new capability, a changed API or file format).
+- **The user calls each bump**, MINOR, PATCH or none, at the Report step, when the diff is known. Ask it as a prompt
+  with your recommendation. The issue's type label doesn't decide. MINOR sets PATCH back to 0.
+- **A commit that changes only tests, tools, CI or docs doesn't bump**, and isn't asked about: the Report says "no
+  bump: tests, tools or docs only". Neither does a commit with no issue (workflow, skill syncs).
+- **One bump per issue, at its own landing.** Bump after the rebase, from the base's version, so issues landing one
+  after another don't count twice; when several land in a row (the small-items lane), each bumps from the one before.
+- **Merges don't bump.** Merging an effort branch into master takes the higher version: its issues already bumped.
+  The exception: if both sides bumped from the same number, take the higher and bump once more, so one number never
+  names two builds.
 
-Bump after the rebase, from the base's version, so issues landing one after another don't count twice. One bump per
-commit; when several issues land in a row (the small-items lane), each bumps from the one before.
-
-Going to 1.0 is the user's call, never an issue's bump. No git tag per bump: the user tags milestones they name. No
-hand-written CHANGELOG: the Result notes carry each version. The file formats (scene, `.materialasset`, `.meshasset`)
-keep their own versions.
-
-If something lands on master directly while an effort branch is open, both bump from the same number: at the merge,
-take the higher and bump once more.
+MINOR has no set pace. Going to 1.0 is the user's call, a milestone they name, never an issue's bump. No git tag per
+bump: the user tags milestones they name. No hand-written CHANGELOG: the Result notes carry each version. The file
+formats (scene, `.materialasset`, `.meshasset`) keep their own versions. Every bump lights the editor's "update
+available" icon for anyone behind it, which is why only shipped changes bump.
 
 **Windows checks** are issues under the check parents (RZE-225..229); `.claude/WindowsChecks.md` only holds the run
 procedure.
