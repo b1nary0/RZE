@@ -166,12 +166,15 @@ has.
 | Build | `msbuild -m RZE/RZE.sln /p:Configuration=<config> /p:Platform=x64` | `make config=<config> -j$(nproc)` in `RZE/` |
 | Then | `UnitTests.exe`, `SourceAssetBurner.exe`, the smoke test | `UnitTests`, `SourceAssetBurner`, the smoke test |
 | Smoke test display | The runner's desktop (1024x720 client). No GPU: DX11 runs on the Microsoft Basic Render Driver (WARP) | `xvfb-run` with `SDL_VIDEO_DRIVER=x11` (1600x900 client), OpenGL 4.6 core from Mesa's llvmpipe |
-| Archive | `RZE/_build/<config>` without `.lib`/`.pdb`/`.exp`/`.log`, with `RZE/Assets`, `Config`, `ProjectData` | the same, without `.a`/`.log` |
+| Archive | `RZE/_build/<config>` without `.lib`/`.pdb`/`.exp`/`.log`, with `RZE/Assets`, `Config`, `ProjectData` and `logo.png` | the same, without `.a`/`.log` |
 
 Only runs on `master` and `look-what-claude-can-do` upload an archive, one per configuration (about 350-400 MB each,
 mostly `RZE/Assets`), kept for 14 days. The executables read their data from the source tree, so the archive keeps
-that layout. Archives are named `RZE v<version> (run <n>) - <OS> - <config>` and smoke-test artifacts
-`Editor smoke test v<version> (run <n>) - <OS> - <config>`: the run number tells apart the many runs of one version.
+that layout, `logo.png` included (the splash image and the title bar's logo; the title bar draws the version only
+after it). It has no `Engine/Src`, so the title bar shows no
+[version status icon](../07-Editor/Editor-Overview.md#the-version-status-icon) there. Archives are named
+`RZE v<version> (run <n>) - <OS> - <config>` and smoke-test artifacts `Editor smoke test v<version> (run <n>) - <OS> - <config>`:
+the run number tells apart the many runs of one version.
 
 ### Editor smoke test
 

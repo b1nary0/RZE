@@ -130,8 +130,11 @@ A small icon right of the version says whether this build is the newest. Each ha
 - **Update available:** a white up arrow on an orange circle. The branch's upstream has a newer `Version.cpp` than the
   running build, or this checkout has one on disk that hasn't been rebuilt yet. The tooltip says which.
 - **Couldn't check:** a yellow triangle with a dark "!". The tooltip says why: no git, offline, a timeout, no upstream
-  (every lane branch), a detached HEAD, or no source tree beside the build. A newer local version is still mentioned.
+  (every lane branch) or a detached HEAD. A newer local version is still mentioned.
 - **Checking:** a spinner, at startup and after a click.
+- **Nothing to check against:** no icon, no tooltip, nothing to click, as before the first check. A build with no
+  source tree beside it (no `Engine\Src\EngineCore\Version.cpp`, as in CI's archives) has nothing to compare, and
+  nothing failed.
 
 `Editor::VersionCheck` (`Services\VersionCheck.h/.cpp`, owned by `EditorContext`) holds the status and draws nothing.
 `EditorApp` starts it once the editor is up. It runs as a background task (`EAsyncOperationFlags::Background`), so it
@@ -144,7 +147,12 @@ place that knows the source is git, so a later source only replaces that file:
 - Nothing is written to the repository: no refs and no `FETCH_HEAD`, so a git tool's ahead/behind doesn't change.
 - Every call runs through `Process::Run` with a 15 s timeout and nothing that could prompt: no terminal, the askpass
   variables and `core.askPass` emptied, `GCM_INTERACTIVE=never`. Closing the editor stops a running call at once.
-- The local version is read from `Engine\Src\EngineCore\Version.cpp` in the source tree the editor runs from.
+- The local version is read from `Engine\Src\EngineCore\Version.cpp` in the source tree the editor runs from. When
+  that file isn't there, `Query` sets `VersionReport::bUnavailable` and runs no git.
+
+`GetVersionStatus(const VersionReport&)` (`VersionCheck.h`) turns what the source found into the status, in this
+order: `bUnavailable` → `Unavailable`, a `FailureReason` → `CheckFailed`, a newer upstream or local version →
+`UpdateAvailable`, else `UpToDate`. `UnitTests\Src\Editor\VersionCheckTests.cpp` tests it.
 
 ## Edit: copy, paste and duplicate
 
