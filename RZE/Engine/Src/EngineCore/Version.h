@@ -2,8 +2,8 @@
 
 #include <string>
 
-// RZE's version, one for the whole repository (engine, RZEStudio, Game, tools): MAJOR.MINOR.PATCH. A push bumps it,
-// by the largest call among the commits it sends (Tools/version.py bump; the rule is in .claude/workflow/linear.md).
+// RZE's version, one for the whole repository (engine, RZEStudio, Game, tools): MAJOR.MINOR.PATCH. Each landing sets
+// it to the version the next push will publish (Tools/version.py sync; the rule is in .claude/workflow/linear.md).
 // The numbers live in Version.cpp, so a bump recompiles one file; CI and Tools/version.py read them from there.
 namespace Version
 {

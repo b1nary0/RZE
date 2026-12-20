@@ -42,3 +42,7 @@ RZE/Assets/Shaders/Common/SMAA/SMAA.hlsl -text
 Tools/Assimp/** -text
 Tools/Optick/** -text
 Tools/Sharpmake/** -text
+
+# RZE's version: a rebase or merge that meets two changes to it keeps the higher version (Tools/version-merge.sh, set
+# up by GenerateSolutions; without the setup, git merges it as text)
+RZE/Engine/Src/EngineCore/Version.cpp merge=rze-version

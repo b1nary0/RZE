@@ -73,40 +73,46 @@ The rules in CLAUDE.md ("Working together") apply; in Linear terms:
 6. **Commit** only when told ("commit"):
    - RZE's subject style, `<Area>: <subject>` (e.g. `Mesh pass performance S2: batches sorted by state`), no issue ID
      in the subject; the description ends with a link to the issue and the Co-Authored-By line
-   - check `git log -1`, set the issue **Done**, and replace "uncommitted" with the hash and the call:
-     `**Result (date, <hash>, bump: minor|patch|none):**`. Never edit `Version.cpp` here: the push does (below)
+   - after the rebase: `python3 Tools/version.py sync --base <base> --amend` (below), and rebuild if it changed the
+     version
+   - check `git log -1`, set the issue **Done**, and replace "uncommitted" with the hash, the call and the version:
+     `**Result (date, <hash>, bump: minor|patch|none, v<version>):**`
    - then **archive** (the linear skill)
    - ask whether to update `Docs/Generated/Engine`, naming the pages likely affected
-   - push only when the user asks, after `Tools/version.py bump` (below)
+   - push only when the user asks
 
 ## The version
 
 RZE has one version for the whole repository, MAJOR.MINOR.PATCH, in `RZE/Engine/Src/EngineCore/Version.cpp`
 (`k_major`, `k_minor`, `k_patch`). A bump means shipped behaviour changed: the engine, the editor or a game behaves
-differently (a fix, a new capability, a changed API or file format). **A push bumps it, not a commit**: the version
-names what's published, and local commits use up no numbers.
+differently (a fix, a new capability, a changed API or file format). **Numbers move once per push**: the version names
+what's published, and landings waiting for the same push share one bump.
 - **The user calls each commit's bump**, MINOR, PATCH or none, at the Report step, when the diff is known. Ask it as a
   prompt with your recommendation; the issue's type label doesn't decide. The commit records it as a line
   `Bump: minor` or `Bump: patch` (none: no line) directly above its Co-Authored-By line: git reads it as a trailer
-  only in the message's last paragraph. Landing doesn't touch the version.
+  only in the message's last paragraph.
 - **A commit that changes only tests, tools, CI or docs has no call**, and isn't asked about: the Report says "no
   bump: tests, tools or docs only". Neither has a commit with no issue (workflow, skill syncs).
-- **Before a push**, on the branch being pushed: `python3 Tools/version.py bump`. It reads the calls among the commits
-  the push will send, after the last version commit, and writes one version commit (`Version: <x.y.z>`, only
-  `Version.cpp`) by the largest: any `minor` is MINOR + 1 and PATCH 0, even with fixes mixed in; only `patch` is
-  PATCH + 1; no calls, no commit. Any branch's push bumps: the editor's update icon follows each branch's own upstream.
-- **The pre-push hook** (`Tools/git-hooks/pre-push`, `version.py check`) refuses a push in which a call comes after the
-  last version commit. GenerateSolutions turns it on in each clone (`core.hooksPath`); lane worktrees share the main
-  checkout's setting.
-- **Merges don't bump.** Merging a branch takes the higher version: its pushes already bumped. The exception: if both
-  sides bumped from the same number, take the higher and bump once more, by hand, so one number never names two
-  builds.
+- **Each landing sets the pending version**: the base's upstream version, bumped by the largest call among the
+  commits not pushed yet (any `minor`: MINOR + 1 and PATCH 0, even with fixes mixed in; only `patch`: PATCH + 1). After
+  the final rebase, before the fast-forward, `python3 Tools/version.py sync --base <base> --amend` writes it into the
+  landing commit when `Version.cpp` is below it, and changes nothing otherwise: fix, fix gives 0.10.2 once; fix,
+  feature gives 0.11.0. If the base moved, rebase again and rerun it: `Version.cpp`'s merge driver
+  (`Tools/version-merge.sh`, in `.gitattributes`) keeps the higher version instead of conflicting, and `sync`
+  recomputes. It never lowers a version, so one set higher by hand (a milestone) stands. A local build shows the
+  version it will publish.
+- **A push needs no step.** The pre-push hook (`Tools/git-hooks/pre-push`, `version.py check`) refuses a push whose
+  tip is below its pending version, e.g. a hand commit with a call that skipped the landing step: then run
+  `python3 Tools/version.py sync` on that branch (a commit of its own) and push again. GenerateSolutions turns the hook
+  and the merge driver on in each clone (`core.hooksPath`, `merge.rze-version`); lane worktrees share the main
+  checkout's settings.
+- **Merges** take the higher version (the merge driver does it). If another branch already published its own bump
+  from the same number, bump once more by hand, so one number never names two builds.
 
 MINOR has no set pace. Going to 1.0 is the user's call, a milestone they name, never a commit's call. No git tag per
-bump: the user tags milestones they name. No hand-written CHANGELOG: the Result notes carry each call and version
-commits list the commits they cover. The file formats (scene, `.materialasset`, `.meshasset`) keep their own versions.
-Every pushed bump lights the editor's "update available" icon for anyone behind it, which is why only shipped changes
-bump.
+bump: the user tags milestones they name. No hand-written CHANGELOG: the Result notes carry each call and version. The
+file formats (scene, `.materialasset`, `.meshasset`) keep their own versions. Every pushed bump lights the editor's
+"update available" icon for anyone behind it, which is why only shipped changes bump.
 
 **Windows checks** are issues under the check parents (RZE-225..229); `.claude/WindowsChecks.md` only holds the run
 procedure.

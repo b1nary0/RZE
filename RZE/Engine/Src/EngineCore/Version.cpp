@@ -9,7 +9,7 @@ namespace
 	// The version's numbers live here for now, as the simplest place one compiled file and CI can both read. They'll
 	// move to a better home eventually (e.g. a data file the build, the tools and CI share); Version's functions stay
 	// as they are when they do.
-	// Tools/version.py reads and writes these three lines (CI's artifact names, the push-time bump): keep each as
+	// Tools/version.py reads and writes these three lines (CI's artifact names, each landing's sync): keep each as
 	// "constexpr int k_<part> = <number>;"
 	constexpr int k_major = 0;
 	constexpr int k_minor = 10;

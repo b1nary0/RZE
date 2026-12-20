@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Reads RZE's version from RZE/Engine/Src/EngineCore/Version.cpp, for CI's artifact names, with Tools/version.py's
-parser (the one the push-time bump uses).
+parser (the one each landing's sync uses).
 
     python3 .github/scripts/read_version.py
 

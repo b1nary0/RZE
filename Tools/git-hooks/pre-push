@@ -1,7 +1,8 @@
 #!/bin/sh
-# RZE's check before a push (Tools/version.py check): refuses a push whose commits carry a version call ("Bump: minor"
-# or "Bump: patch") with no version commit after them. GenerateSolutions turns it on, in this clone's own config
-# (core.hooksPath = Tools/git-hooks). Git passes the remote's name and URL, and the refs pushed on stdin.
+# RZE's check before a push (Tools/version.py check): refuses a push whose tip's version is below its pending version,
+# the upstream's bumped by the largest call ("Bump: minor" or "Bump: patch") among the commits it sends. Landings set
+# it (version.py sync). GenerateSolutions turns this on, in this clone's own config (core.hooksPath = Tools/git-hooks).
+# Git passes the remote's name and URL, and the refs pushed on stdin.
 here=$(dirname "$0")
 for python in python3 python; do
     # "$python -c ''" also skips Windows' python3 stub, which is on PATH but runs nothing

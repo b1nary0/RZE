@@ -38,10 +38,11 @@ Then:
 6. **Commit** only when the user says "commit". Then:
    - Check the main checkout is still on `{{BASE}}` (`git -C /home/JPOD/dev/RZE branch --show-current`). If it isn't, stop and ask the user.
    - `git rebase {{BASE}}`, resolving conflicts if it moved (other lanes land on it too). Rebuild and rerun the tests once (verify.md, stages 1 and 2: the rerun before landing).
+   - Set the pending version: `python3 Tools/version.py sync --base {{BASE}} --amend` (linear.md, "The version"). It puts the version the next push will publish into your commit, or says it stays. Rebuild if it changed (it recompiles one file).
    - One commit in RZE's style, `<Area>: <subject>` (no issue ID in the subject), whose description ends with a link to the issue, then a last paragraph of the user's `Bump:` line (if any) and the line `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. Stage only the files the commit is about. Check `git log -1`.
-   - Land it: `git -C /home/JPOD/dev/RZE merge --ff-only {{LANE}}`. If that fails because `{{BASE}}` moved, rebase again, rebuild, rerun the tests and retry. If it fails because the main checkout's uncommitted files overlap your commit, stop and tell the user.
+   - Land it: `git -C /home/JPOD/dev/RZE merge --ff-only {{LANE}}`. If that fails because `{{BASE}}` moved, rebase again, rerun `sync`, rebuild, rerun the tests and retry. If it fails because the main checkout's uncommitted files overlap your commit, stop and tell the user.
    - Never force anything, never merge non-fast-forward, never commit in the main checkout, never push.
-   - Set the issue Done, and replace "uncommitted" with the hash now on `{{BASE}}` and the call (`**Result (date, <hash>, bump: minor|patch|none):**`). Never edit `Version.cpp`: the version moves when the user pushes (`Tools/version.py bump`). Then run the archive sweep: `python3 /home/JPOD/dev/RZE/.claude/skills/linear/archive_closed.py --team RZE`.
+   - Set the issue Done, and replace "uncommitted" with the hash now on `{{BASE}}` and the call and the version (`**Result (date, <hash>, bump: minor|patch|none, v<version>):**`). Never edit `Version.cpp` by hand: `sync` does it. Then run the archive sweep: `python3 /home/JPOD/dev/RZE/.claude/skills/linear/archive_closed.py --team RZE`.
    - Ask whether to update Docs/Generated/Engine, naming the pages likely affected.
    - Tell the user the lane has landed, so the coordinator can start any lane waiting for it.
    - Last, once nothing is left for this issue (the docs question answered and done too), mark the lane free: `python3 /home/JPOD/dev/RZE/.claude/skills/lanes/lane_hook.py "$LANE_DIR" "$LANE_NAME" done`. Its tab turns green. (If `LANE_DIR` is unset, you were started without the hooks: skip it.)

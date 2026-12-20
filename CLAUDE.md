@@ -76,10 +76,11 @@ driving the editor are covered by the `run-rze` skill (`.claude/skills/run-rze/`
 - **Specs in `Docs/Plans/` aren't committed** (gitignored). Write them there and leave them out of commits. The pages
   in `Docs/Generated/Engine` are committed; their diagram rules are in `Docs/Generated/Engine/CLAUDE.md`.
 - **The version** (MAJOR.MINOR.PATCH, one for the whole repository) is in `RZE/Engine/Src/EngineCore/Version.cpp`.
-  A push bumps it, never a commit: each commit that changes shipped behaviour carries the user's call (`Bump: minor`
-  or `Bump: patch`), and `Tools/version.py bump` turns the calls a push will send into one version commit. A pre-push
-  hook checks it (GenerateSolutions turns it on). The rule is in `.claude/workflow/linear.md` ("The version"). Git
-  tags only for milestones the user names.
+  Numbers move once per push: each commit that changes shipped behaviour carries the user's call (`Bump: minor` or
+  `Bump: patch`), and each landing runs `Tools/version.py sync`, which sets the version the next push will publish
+  (the upstream's, bumped by the largest unpushed call). A pre-push hook checks it, and a merge driver keeps the higher
+  version when a rebase meets two changes to it (GenerateSolutions turns both on).
+  The rule is in `.claude/workflow/linear.md` ("The version"). Git tags only for milestones the user names.
 - **Logs:** every Editor/Game run writes `RZE/Logs/RZELOG_<dd-mm-yyyy>_<hh-mm-ss>.txt`. For temporary instrumentation,
   use `RZE_LOG_ARGS` and read the newest file. Don't add ad-hoc file logging.
 - **`RZE/Config/imgui.ini` is the local Editor layout**: untracked, and without it the Editor builds the default

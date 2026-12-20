@@ -1,6 +1,6 @@
-@rem RZE's git hooks (Tools/git-hooks: the version check before a push), in this clone's own config. Only at the top
-@rem of a git checkout (not a source copy inside another repository) and not on CI. A core.hooksPath set to another
-@rem folder is left alone, with a warning.
+@rem RZE's git hooks (Tools/git-hooks: the version check before a push) and Version.cpp's merge driver (keeps the
+@rem higher version), in this clone's own config. Only at the top of a git checkout (not a source copy inside another
+@rem repository) and not on CI. A core.hooksPath set to another folder is left alone, with a warning.
 @setlocal
 @set "ROOT=%~dp0.."
 @if not defined GITHUB_ACTIONS call :GitHooks
@@ -13,6 +13,13 @@
 @set "CDUP="
 @for /f "delims=" %%c in ('git -C "%ROOT%" rev-parse --show-cdup') do @set "CDUP=%%c"
 @if defined CDUP exit /b 0
+@set "DRIVER="
+@for /f "delims=" %%d in ('git -C "%ROOT%" config --get merge.rze-version.driver') do @set "DRIVER=%%d"
+@if not "%DRIVER%"=="sh Tools/version-merge.sh %%O %%A %%B" (
+    git -C "%ROOT%" config merge.rze-version.name "RZE's version: keeps the higher"
+    git -C "%ROOT%" config merge.rze-version.driver "sh Tools/version-merge.sh %%O %%A %%B"
+    echo Version.cpp merge driver: on ^(merge.rze-version^)
+)
 @set "HOOKS="
 @for /f "delims=" %%h in ('git -C "%ROOT%" config --get core.hooksPath') do @set "HOOKS=%%h"
 @if not defined HOOKS (
