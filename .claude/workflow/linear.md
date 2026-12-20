@@ -70,12 +70,33 @@ The rules in CLAUDE.md ("Working together") apply; in Linear terms:
 5. **Report:** set it **In Review**. Add `**Result (date, uncommitted):**` before the Notes: what was done, changes from
    the Decisions, and the results. Give the commit subject and description, and wait.
 6. **Commit** only when told ("commit"):
+   - **bump the version** in the same commit (below), after the rebase
    - RZE's subject style, `<Area>: <subject>` (e.g. `Mesh pass performance S2: batches sorted by state`), no issue ID
      in the subject; the description ends with a link to the issue and the Co-Authored-By line
-   - check `git log -1`, set the issue **Done**, and replace "uncommitted" with the hash
+   - check `git log -1`, set the issue **Done**, and replace "uncommitted" with the hash and the version:
+     `**Result (date, <hash>, v<version>):**`
    - then **archive** (the linear skill)
    - ask whether to update `Docs/Generated/Engine`, naming the pages likely affected
    - push only when the user asks
+
+## The version
+
+RZE has one version for the whole repository, MAJOR.MINOR.PATCH, in `RZE/Engine/Src/EngineCore/Version.cpp`
+(`k_major`, `k_minor`, `k_patch`). Each issue's commit bumps it, by the issue's type label:
+- Feature: MINOR, and PATCH back to 0
+- Bug, Improvement: PATCH
+- Investigation: PATCH only if its commit changes code
+- A commit with no issue (workflow, docs, skill syncs): no bump
+
+Bump after the rebase, from the base's version, so issues landing one after another don't count twice. One bump per
+commit; when several issues land in a row (the small-items lane), each bumps from the one before.
+
+Going to 1.0 is the user's call, never an issue's bump. No git tag per bump: the user tags milestones they name. No
+hand-written CHANGELOG: the Result notes carry each version. The file formats (scene, `.materialasset`, `.meshasset`)
+keep their own versions.
+
+If something lands on master directly while an effort branch is open, both bump from the same number: at the merge,
+take the higher and bump once more.
 
 **Windows checks** are issues under the check parents (RZE-225..229); `.claude/WindowsChecks.md` only holds the run
 procedure.

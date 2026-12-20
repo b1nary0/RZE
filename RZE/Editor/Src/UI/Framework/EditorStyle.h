@@ -26,6 +26,9 @@ namespace Editor
 		// Failed or full, and what's wrong with something typed, e.g. a file name that can't be used
 		constexpr ImVec4 k_errorColour = ImVec4(1.0f, 0.42f, 0.36f, 1.0f);
 
+		// A hand-drawn divider (EditorUI::AddVerticalDivider): the slate of the logo's own divider
+		constexpr ImVec4 k_dividerColour = ImVec4(100.0f / 255.0f, 115.0f / 255.0f, 137.0f / 255.0f, 1.0f);
+
 		// How much the corners of windows, popups, fields and highlights are rounded, at 96 DPI: just enough to soften them
 		constexpr float k_cornerRounding = 3.0f;
 

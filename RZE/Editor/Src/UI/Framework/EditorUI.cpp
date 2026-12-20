@@ -374,6 +374,11 @@ namespace Editor
 			drawList->AddText(font, fontSize, ImVec2(centre.x - size.x * 0.5f, centre.y - size.y * 0.5f), colour, text);
 		}
 
+		void AddVerticalDivider(ImDrawList* drawList, const ImVec2& min, const ImVec2& max)
+		{
+			drawList->AddRectFilled(min, max, ImGui::GetColorU32(EditorStyle::k_dividerColour), (max.x - min.x) * 0.5f);
+		}
+
 		std::string FormatMetres(float metres)
 		{
 			char text[32];

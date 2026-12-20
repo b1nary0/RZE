@@ -40,6 +40,10 @@ namespace Editor
 		// Text centred on centre, in the current font at fontSize
 		void AddCentredText(ImDrawList* drawList, const ImVec2& centre, float fontSize, ImU32 colour, const char* text);
 
+		// A vertical divider filling min..max, with rounded ends, in EditorStyle::k_dividerColour: a line between groups
+		// in hand-drawn UI, such as the title bar's logo and its menus. Round min and max to whole pixels, or it blurs.
+		void AddVerticalDivider(ImDrawList* drawList, const ImVec2& min, const ImVec2& max);
+
 		// The ID ImGui draws texture by, for ImGui::Image, ImDrawList::AddImage and so on. The UI drawn this frame keeps
 		// texture alive for as long as it's rendered, so draw textures only through this.
 		ImTextureID TextureID(const Rendering::TextureBuffer2DHandle& texture);

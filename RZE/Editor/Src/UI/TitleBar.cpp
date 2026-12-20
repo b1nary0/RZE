@@ -4,6 +4,8 @@
 
 #include <RZE.h>
 
+#include <EngineCore/Version.h>
+
 #include <Graphics/Texture2D.h>
 
 #include <Utils/Platform/Filepath.h>
@@ -20,9 +22,16 @@ namespace
 	// The logo's height at 96 DPI. logo.png is twice this, so it's sharp up to 200% scaling: ImGui only samples a
 	// texture's top mip, and a 2:1 bilinear minification still averages every pixel.
 	constexpr float k_logoHeight = 24.0f;
-	// logo.png ends at its divider, which is this much of its height past the letters. The menus start as far past the
-	// divider, so it sits between them.
-	constexpr float k_logoDividerGap = 1.0f / 3.0f;
+	// logo.png's letters end this many of its pixels from its left edge. Past them it has a divider, which the bar
+	// doesn't draw from the image: it draws its own (EditorUI::AddVerticalDivider), after the version.
+	constexpr float k_logoLettersWidth = 108.0f;
+	// Space between the letters and the version, as a fraction of the logo's height
+	constexpr float k_versionGap = 0.25f;
+	// Space either side of the divider, as a fraction of the logo's height: as logo.png has it
+	constexpr float k_dividerGap = 1.0f / 3.0f;
+	// The divider's height and thickness, as fractions of the logo's height: as logo.png has it (34 and 4 of 48)
+	constexpr float k_dividerHeight = 34.0f / 48.0f;
+	constexpr float k_dividerThickness = 4.0f / 48.0f;
 	// Windows' caption buttons are 46 pixels wide at 96 DPI
 	constexpr float k_buttonWidth = 46.0f;
 	// Half the width of a button's glyph, at 96 DPI
@@ -174,15 +183,29 @@ namespace Editor
 		const float barHeight = GetBarMax().y - barMin.y;
 		const Vector2D dimensions = logo->GetDimensions();
 		const float height = std::min(barHeight, std::round(k_logoHeight * window.GetDpiScale()));
-		const float width = std::round(height * dimensions.X() / dimensions.Y());
 
-		// As far from the bar's left edge as from its top
+		// As far from the bar's left edge as from its top. Only the letters part of the image.
 		const float margin = std::round((barHeight - height) * 0.5f);
 		const ImVec2 min(barMin.x + margin, barMin.y + margin);
-		ImGui::GetWindowDrawList()->AddImage(EditorUI::TextureID(logo->GetPlatformObject()), min, ImVec2(min.x + width, min.y + height));
+		const float lettersWidth = std::round(height * k_logoLettersWidth / dimensions.Y());
+		ImDrawList* const drawList = ImGui::GetWindowDrawList();
+		drawList->AddImage(EditorUI::TextureID(logo->GetPlatformObject()), min, ImVec2(min.x + lettersWidth, min.y + height),
+			ImVec2(0.0f, 0.0f), ImVec2(k_logoLettersWidth / dimensions.X(), 1.0f));
+
+		// The version, dimmed, then the divider
+		const std::string& version = Version::GetDisplayString();
+		const ImVec2 versionSize = ImGui::CalcTextSize(version.c_str());
+		const float versionLeft = min.x + lettersWidth + std::round(height * k_versionGap);
+		const float barCentreY = std::round(barMin.y + barHeight * 0.5f);
+		drawList->AddText(ImVec2(versionLeft, barCentreY - std::round(versionSize.y * 0.5f)), ImGui::GetColorU32(ImGuiCol_TextDisabled), version.c_str());
+
+		const float dividerThickness = std::max(1.0f, std::round(height * k_dividerThickness));
+		const float dividerLeft = std::round(versionLeft + versionSize.x + height * k_dividerGap);
+		const float dividerHalfHeight = std::round(height * k_dividerHeight * 0.5f);
+		EditorUI::AddVerticalDivider(drawList, ImVec2(dividerLeft, barCentreY - dividerHalfHeight), ImVec2(dividerLeft + dividerThickness, barCentreY + dividerHalfHeight));
 
 		// Moves the menus along past it. A menu in the bar puts its label half the item spacing past the cursor.
-		const float menusLeft = min.x + width + std::round(height * k_logoDividerGap) - std::floor(ImGui::GetStyle().ItemSpacing.x * 0.5f);
+		const float menusLeft = dividerLeft + dividerThickness + std::round(height * k_dividerGap) - std::floor(ImGui::GetStyle().ItemSpacing.x * 0.5f);
 		ImGui::SetCursorScreenPos(ImVec2(menusLeft, ImGui::GetCursorScreenPos().y));
 	}
 

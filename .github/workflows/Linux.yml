@@ -38,6 +38,10 @@ jobs:
     - name: Checkout
       uses: actions/checkout@v7
 
+    # RZE_VERSION, for the artifact names
+    - name: Read the version
+      run: python3 .github/scripts/read_version.py
+
     - name: Generate a new project
       run: cd RZE && ./GenerateSolutions.sh
 
@@ -60,7 +64,7 @@ jobs:
       if: always()
       uses: actions/upload-artifact@v7
       with:
-        name: Editor smoke test v${{github.run_number}} - Linux - ${{matrix.buildconfig}}
+        name: Editor smoke test v${{env.RZE_VERSION}} (run ${{github.run_number}}) - Linux - ${{matrix.buildconfig}}
         retention-days: 14
         if-no-files-found: ignore
         path: smoke-out
@@ -71,7 +75,7 @@ jobs:
       if: github.ref == 'refs/heads/master' || github.ref == 'refs/heads/look-what-claude-can-do'
       uses: actions/upload-artifact@v7
       with:
-        name: RZE v${{github.run_number}} - Linux - ${{matrix.buildconfig}}
+        name: RZE v${{env.RZE_VERSION}} (run ${{github.run_number}}) - Linux - ${{matrix.buildconfig}}
         retention-days: 14
         path: |
           RZE/_build/${{matrix.buildconfig}}

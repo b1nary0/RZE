@@ -39,6 +39,8 @@
 namespace Platform
 {
 #if RZE_PLATFORM_WINDOWS
+	// The platform's name, as the log shows it
+	constexpr const char* k_name = "Windows";
 	// What separates folders in the paths Filepath builds
 	constexpr char k_pathSeparator = '\\';
 	// The other one, which Filepath accepts and turns into k_pathSeparator
@@ -47,6 +49,7 @@ namespace Platform
 	// The script that builds the game, in the source tree (GameBuilder)
 	constexpr const char* k_buildGameScript = "BuildGame.bat";
 #else
+	constexpr const char* k_name = "Linux";
 	constexpr char k_pathSeparator = '/';
 	constexpr char k_otherPathSeparator = '\\';
 	constexpr const char* k_executableSuffix = "";

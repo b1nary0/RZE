@@ -1,5 +1,7 @@
 #include <EngineCore/Engine.h>
 
+#include <EngineCore/Version.h>
+
 #include <EngineCore/Threading/MainThreadDispatcher.h>
 #include <EngineCore/Threading/JobSystem/JobScheduler.h>
 
@@ -15,6 +17,7 @@
 #include <Utils/DebugUtils/Debug.h>
 #include <Utils/Memory/MemoryUtils.h>
 #include <Utils/Platform/CmdLine.h>
+#include <Utils/Platform/Platform.h>
 
 #include <imgui/ImGuizmo.h>
 
@@ -246,6 +249,9 @@ void RZE_Engine::Init()
 		RZE_LOG("RZE_EngineCore::Init() called.");
 
 		Debug::CreateLogFile();
+		// The log file's first line. Debug::Log rather than RZE_LOG, which Retail compiles out: a Retail log still says
+		// which build wrote it.
+		Debug::Log(Debug::ELogLevel::Info, Version::GetDisplayString() + " (" + Platform::k_name + ")\n");
 
 		DebugServices::Get().Initialize();
 
