@@ -146,7 +146,7 @@ gantt
 
 `PreUpdate()` runs first:
 
-1. `MainThreadDispatcher::Drain()` runs every task worker threads posted since the last frame, such as log lines.
+1. `MainThreadDispatcher::Drain()` runs every task posted to the engine since the last frame, such as worker threads' log lines. Tasks an async operation's jobs post go to the operation instead, and run in `AsyncOperationManager::Tick()` ([Threading-And-Jobs.md](../06-Platform-And-Infrastructure/Threading-And-Jobs.md#getting-back-to-the-main-thread)).
 2. `Window::CompileInputMessages` handles **every** queued SDL event, not one per frame, so input doesn't queue up behind capped frames ([Windowing.md](../06-Platform-And-Infrastructure/Windowing.md)).
 3. `InputHandler::UpdateFrameState` lets go of everything still held if the window has just lost focus, and works out whether the user is interacting ([Input-System.md](../06-Platform-And-Infrastructure/Input-System.md#interaction-and-focus)). If they are, the loop tells the `FramePacer` (`NoteInteraction`), so the UI keeps up (below).
 4. `CompileWindowMessages`, then `EventHandler::ProcessEvents()`.
@@ -156,7 +156,7 @@ gantt
 
 The update is split into a scene part, which runs every frame, and a UI part, which can run less often:
 
-1. **`AsyncOperationManager::Tick()`**, on its own and first, so completion callbacks (a scene finishing loading) land before the application gathers this frame's state.
+1. **`AsyncOperationManager::Tick()`**, on its own and first, so completion callbacks (a scene finishing loading) land before the application gathers this frame's state. It starts with the tasks the operations' jobs posted, and each operation's last ones run right before its completion callback.
 2. **`RZE_Engine::UpdateUI()`**, only on a UI frame (`FramePacer::TakeUIFrame`, [below](#ui-frame-rate)): the application's `PreUIUpdate()`, then ImGui's `NewFrame` (the renderer's ImGui backend through `IImGuiRenderer`, the SDL3 platform backend through `ImGuiPlatform`, `ImGuizmo::BeginFrame`), the application's `UpdateUI()`, and `ImGui::EndFrame()`.
 3. **`RZE_Engine::Update()`**, every frame: the application's `Update()`, the scene's `Update()`, then the application's `PreRender()`.
 

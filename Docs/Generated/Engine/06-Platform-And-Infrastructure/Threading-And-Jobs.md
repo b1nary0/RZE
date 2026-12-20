@@ -49,13 +49,27 @@ Some work nobody is waiting on, such as rendering thumbnails, shouldn't slow dow
 
 An operation flagged `Background` gets both automatically. A paced frame's spare time also goes to async operations (`AsyncOperationManager::TickIdle`), foreground first, so background work takes up idle time before the main thread sleeps. See [Asset-Import-Runtime.md](../05-AssetPipeline/Asset-Import-Runtime.md#async-operations) for the flags.
 
-## Getting back to the main thread: `MainThreadDispatcher`
+## Getting back to the main thread
+
+Worker code hands results back by posting a task to run on the main thread, so it never touches main-thread-only state. There are two places to post, depending on whether the work belongs to an async operation.
+
+**An operation's own work: `AsyncOperation::PostToMainThread`**
+
+```cpp
+operation.PostToMainThread(task);   // any thread; from a JobAsyncOperation's work: context.PostToMainThread(task)
+```
+
+The operation keeps its own queue. `AsyncOperationManager` runs every operation's queue at the start of `Tick()` and `TickIdle()`, before the frame's budgets start timing, so the tasks don't take the operations' time. Once an operation's worker jobs have ended, it runs the queue again until it's empty (at most 64 rounds, then an assert), closes it, and finishes the operation. So every task a job posted runs **before the completion callback**, whether the operation succeeds, fails or is cancelled, and while the operation still exists: tasks can capture it. A post after that asserts and is dropped. At shutdown the queue is dropped without running. The Editor's build posts its output lines this way, so "Build Game succeeded" always comes after the last of them.
+
+**Anything else: `MainThreadDispatcher`**
 
 ```cpp
 Threading::MainThreadDispatcher::Get().Post(task);   // any thread
 ```
 
-Posted tasks run on the main thread, in the order they were posted, at the start of the next frame (`RZE_Engine::PreUpdate`). Tasks posted while draining run the following frame. This is how worker code hands results back without touching main-thread-only state.
+Posted tasks run on the main thread, in the order they were posted, at the start of the next frame (`RZE_Engine::PreUpdate`). Tasks posted while draining run the following frame. The engine's log marshalling uses it: log lines from worker threads reach `DebugServices` this way. After `ShutDown()` it drops what's pending and refuses posts until `Initialize()`.
+
+Both are built on `Threading::TaskQueue`: post from any thread, run everything posted so far on one thread (tasks posted meanwhile wait for the next run), and close, which drops what's pending and refuses posts until it's opened again.
 
 ## Cancelling: `CancellationToken`
 
@@ -69,7 +83,7 @@ A shared, cooperative cancel flag. Copies share state, so it can be captured by 
 
 ## Key files
 
-- `Engine\Src\EngineCore\Threading\Threading.h`, `MainThreadDispatcher.h/.cpp`, `CancellationToken.h`
+- `Engine\Src\EngineCore\Threading\Threading.h`, `MainThreadDispatcher.h/.cpp`, `TaskQueue.h/.cpp`, `CancellationToken.h`
 - `Engine\Src\EngineCore\Threading\JobSystem\Job.h/.cpp`, `WorkerThread.h/.cpp`, `JobScheduler.h/.cpp`
 - `Engine\Src\EngineCore\Async\` — operations built on top of the job system
-- Tests: `UnitTests\Src\Engine\MainThreadDispatcherTests.cpp` (posting order, posts made while draining, posts from several threads, `ShutDown`), `JobSchedulerTests.cpp` (background lane limit, shutdown abandoning queued jobs, restart, `WaitForIdle`), `CancellationTokenTests.cpp`, `JobAsyncOperationTests.cpp`. Each cross-thread wait in them gives up after 5 s (`UnitTests\Src\TestWait.h`), so a broken hand-off fails a test instead of hanging the run.
+- Tests: `UnitTests\Src\Engine\MainThreadDispatcherTests.cpp` (posting order, posts made while draining, posts from several threads, `ShutDown`), `JobSchedulerTests.cpp` (background lane limit, shutdown abandoning queued jobs, restart, `WaitForIdle`), `CancellationTokenTests.cpp`, `TaskQueueTests.cpp` (order, posts made while running, closing), `JobAsyncOperationTests.cpp` (including posted tasks running before the completion callback on success, failure and cancel, at each tick, in idle ticks, and dropped at shutdown), `AsyncOperationManagerTests.cpp` (posting in the tick an operation finishes, and posted tasks staying out of the budget). Each cross-thread wait in them gives up after 5 s (`UnitTests\Src\TestWait.h`), so a broken hand-off fails a test instead of hanging the run.
