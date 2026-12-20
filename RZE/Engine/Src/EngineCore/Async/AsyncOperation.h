@@ -7,6 +7,7 @@
 
 #include <EngineCore/Threading/Threading.h>
 #include <EngineCore/Threading/CancellationToken.h>
+#include <EngineCore/Threading/TaskQueue.h>
 #include <EngineCore/Threading/JobSystem/Job.h>
 
 #include <Utils/Functor.h>
@@ -60,10 +61,12 @@ enum class EAsyncOperationKind : U32
 // Operations are owned and driven by AsyncOperationManager.
 //
 // Threading contract:
-//  - Query functions and SetProgress/SetStatusText/RequestCancel are safe from any thread.
+//  - Query functions and SetProgress/SetStatusText/RequestCancel/PostToMainThread are safe from any thread.
 //  - Everything else, including all virtual hooks and the completion callback, runs on the main thread.
 //  - Worker jobs must be pushed through PushWorkerJob(). The manager will not finish or destroy an
 //    operation while any of those jobs are outstanding, so jobs may safely capture `this`.
+//  - Work a job needs done on the main thread is posted to the operation (PostToMainThread), not to the
+//    MainThreadDispatcher: it runs before the operation finishes, so those tasks may capture `this` too.
 class AsyncOperation
 {
 	friend class AsyncOperationManager;
@@ -122,6 +125,13 @@ public:
 
 	void RequestCancel();
 
+	// Runs the task on the main thread at the start of the operation's next tick or idle tick (AsyncOperationManager).
+	// Everything its worker jobs post runs before the operation finishes, i.e. before OnFinished and the completion
+	// callback, whether it succeeds, fails or is cancelled, so tasks may capture `this`. Dropped if the engine shuts down
+	// first. Once the last tasks have run, before OnFinished, the operation refuses posts: a post from OnFinished, the
+	// completion callback or later asserts, and the task is dropped.
+	void PostToMainThread(Threading::Job::Task&& task);
+
 	// Main thread only
 public:
 	// Called exactly once when the operation reaches a terminal state. Not called if the engine shuts down first.
@@ -164,6 +174,13 @@ protected:
 private:
 	bool HasRequestedFinish() const { return m_requestedFinalState != EAsyncOperationState::NotStarted; }
 	void Finish(EAsyncOperationState finalState);
+	// Main thread only, by AsyncOperationManager. Runs what was posted before the call (TaskQueue::RunAll).
+	void RunPostedTasks();
+	// Main thread only, by AsyncOperationManager once the worker jobs have ended, right before Finish: runs what's posted
+	// until nothing is left, then refuses posts.
+	void RunAndClosePostedTasks();
+	// At shutdown: drops what's posted without running it, and refuses posts
+	void DropPostedTasks();
 
 private:
 	std::string m_name;
@@ -180,6 +197,8 @@ private:
 	std::vector<LoggedStep> m_loggedSteps;
 
 	Threading::CancellationToken m_cancellationToken;
+	// Posted from any thread, run by AsyncOperationManager; closed once the operation finishes or the engine shuts down
+	Threading::TaskQueue m_postedTasks;
 
 	// Main thread only
 	std::vector<Threading::JobHandle> m_outstandingJobs;

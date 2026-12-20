@@ -1,7 +1,5 @@
 #include <EngineCore/Async/JobAsyncOperation.h>
 
-#include <EngineCore/Threading/MainThreadDispatcher.h>
-
 //
 // AsyncWorkerContext
 //
@@ -35,9 +33,9 @@ void AsyncWorkerContext::SetErrorText(const std::string& text)
 	m_operation.SetErrorText(text);
 }
 
-void AsyncWorkerContext::PostToMainThread(Threading::Job::Task task)
+void AsyncWorkerContext::PostToMainThread(Threading::Job::Task&& task)
 {
-	Threading::MainThreadDispatcher::Get().Post(std::move(task));
+	m_operation.PostToMainThread(std::move(task));
 }
 
 //

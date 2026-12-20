@@ -16,8 +16,9 @@ public:
 	void SetStatusText(const std::string& text);
 	void SetErrorText(const std::string& text);
 
-	// Runs the task on the main thread at the start of a following frame.
-	void PostToMainThread(Threading::Job::Task task);
+	// Runs the task on the main thread at the operation's next tick, and always before the operation finishes
+	// (AsyncOperation::PostToMainThread).
+	void PostToMainThread(Threading::Job::Task&& task);
 
 private:
 	AsyncOperation& m_operation;

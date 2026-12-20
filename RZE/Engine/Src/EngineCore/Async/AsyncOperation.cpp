@@ -5,6 +5,13 @@
 
 #include <algorithm>
 
+namespace
+{
+	// Rounds of posted tasks run before an operation finishes. Each round runs what the last one posted, so only a task
+	// that keeps posting another (or itself) gets near this.
+	constexpr size_t k_maxFinalPostedTaskRounds = 64;
+}
+
 AsyncOperation::AsyncOperation(const std::string& name, U32 flags, EAsyncOperationKind kind)
 	: m_name(name)
 	, m_flags(flags)
@@ -103,6 +110,42 @@ void AsyncOperation::LogStep(const std::string& text)
 void AsyncOperation::RequestCancel()
 {
 	m_cancellationToken.RequestCancel();
+}
+
+void AsyncOperation::PostToMainThread(Threading::Job::Task&& task)
+{
+	if (!m_postedTasks.Post(std::move(task)))
+	{
+		// Closed once the operation finishes, or at shutdown after its jobs have ended: the task would never run
+		AssertMsg(false, "Task posted to an operation that has finished. Post only from its worker jobs, or from its ticks.");
+	}
+}
+
+void AsyncOperation::RunPostedTasks()
+{
+	AssertExpr(Threading::MainThreadDispatcher::Get().IsMainThread());
+	m_postedTasks.RunAll();
+}
+
+void AsyncOperation::RunAndClosePostedTasks()
+{
+	AssertExpr(Threading::MainThreadDispatcher::Get().IsMainThread());
+
+	// Until none are left, in case a task posts another
+	for (size_t round = 0; m_postedTasks.RunAll() > 0; ++round)
+	{
+		if (round + 1 == k_maxFinalPostedTaskRounds)
+		{
+			AssertMsg(false, "An operation's posted tasks kept posting more as it finished. The rest are dropped.");
+			break;
+		}
+	}
+	m_postedTasks.Close();
+}
+
+void AsyncOperation::DropPostedTasks()
+{
+	m_postedTasks.Close();
 }
 
 void AsyncOperation::SetOnCompleted(CompletionCallback callback)

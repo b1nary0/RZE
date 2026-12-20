@@ -57,6 +57,8 @@ void AsyncOperationManager::ShutDown()
 			Threading::JobScheduler::Get().Wait(handle);
 		}
 		operation->m_outstandingJobs.clear();
+		// Never run: the operation won't finish
+		operation->DropPostedTasks();
 
 		if (operation->GetState() != EAsyncOperationState::NotStarted)
 		{
@@ -105,6 +107,8 @@ void AsyncOperationManager::Tick()
 
 	m_isTicking = true;
 	{
+		RunPostedTasks();
+
 		AsyncFrameBudget foregroundBudget = CreateFrameBudget(m_frameBudgetMS, false);
 		TickOperations(false, foregroundBudget);
 
@@ -139,6 +143,8 @@ void AsyncOperationManager::TickIdle(double timeMS)
 
 	m_isTicking = true;
 	{
+		RunPostedTasks();
+
 		AsyncFrameBudget budget = CreateFrameBudget(timeMS, true);
 		TickRunningOperations(false, budget);
 		TickRunningOperations(true, budget);
@@ -157,6 +163,15 @@ void AsyncOperationManager::TickRunningOperations(bool background, AsyncFrameBud
 		{
 			operation->OnTick(budget);
 		}
+	}
+}
+
+void AsyncOperationManager::RunPostedTasks()
+{
+	// A task can't remove an operation, and one it starts waits for the end of Tick(), so m_operations doesn't change
+	for (const std::shared_ptr<AsyncOperation>& operation : m_operations)
+	{
+		operation->RunPostedTasks();
 	}
 }
 
@@ -195,6 +210,10 @@ bool AsyncOperationManager::TickOperation(AsyncOperation& operation, AsyncFrameB
 	{
 		return false;
 	}
+
+	// Its jobs have all ended, so they can post nothing more: what they posted last runs before the completion callback,
+	// while the operation still exists
+	operation.RunAndClosePostedTasks();
 
 	operation.Finish(finalState);
 	// Straight away: what the render thread may still use is held by its commands, not by the operation

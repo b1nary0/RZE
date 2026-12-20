@@ -11,6 +11,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace
 {
@@ -145,29 +146,144 @@ TEST_CASE_FIXTURE(RunningOperations, "A cancel requested on the main thread reac
 	CHECK(tokenSawCancel.load());
 }
 
-TEST_CASE_FIXTURE(RunningOperations, "A task the work posts to the main thread runs there, at a Drain")
+TEST_CASE_FIXTURE(RunningOperations, "Tasks the work posts run on the main thread, in order, before the completion callback, even when the work ends straight after posting")
 {
-	Threading::MainThreadDispatcher& dispatcher = Threading::MainThreadDispatcher::Get();
-	// Drops what earlier tests left rather than running it
-	dispatcher.ShutDown();
-	dispatcher.Initialize();
-
-	std::atomic<bool> postedRan{ false };
-	std::atomic<bool> postedRanOnMainThread{ false };
+	// Written on the main thread only: by the posted tasks and the callback
+	std::vector<std::string> events;
+	std::atomic<bool> ranOffMainThread{ false };
 	const std::shared_ptr<JobAsyncOperation> operation = MakeOperation([&](AsyncWorkerContext& context)
 		{
-			context.PostToMainThread(Threading::Job::Task([&]()
-				{
-					postedRanOnMainThread = Threading::MainThreadDispatcher::Get().IsMainThread();
-					postedRan = true;
-				}));
+			for (int taskIndex = 0; taskIndex < 3; ++taskIndex)
+			{
+				context.PostToMainThread(Threading::Job::Task([&, taskIndex]()
+					{
+						if (!Threading::MainThreadDispatcher::Get().IsMainThread())
+						{
+							ranOffMainThread = true;
+						}
+						events.push_back("posted " + std::to_string(taskIndex));
+					}));
+			}
 			return true;
 		});
+	operation->SetOnCompleted(AsyncOperation::CompletionCallback([&events](const AsyncOperation&) { events.push_back("completed"); }));
 	Manager.Start(operation);
+
+	// No dispatcher Drain: the posted tasks are the operation's own
 	REQUIRE(TickUntilFinished(*operation));
 	CHECK(operation->GetState() == EAsyncOperationState::Succeeded);
+	CHECK(events == std::vector<std::string>{ "posted 0", "posted 1", "posted 2", "completed" });
+	CHECK_FALSE(ranOffMainThread.load());
+}
 
-	dispatcher.Drain();
-	CHECK(postedRan.load());
-	CHECK(postedRanOnMainThread.load());
+TEST_CASE_FIXTURE(RunningOperations, "A failed operation runs what its work posted before its completion callback")
+{
+	std::vector<std::string> events;
+	const std::shared_ptr<JobAsyncOperation> operation = MakeOperation([&events](AsyncWorkerContext& context)
+		{
+			context.PostToMainThread(Threading::Job::Task([&events]() { events.push_back("last output"); }));
+			context.SetErrorText("The build failed");
+			return false;
+		});
+	operation->SetOnCompleted(AsyncOperation::CompletionCallback([&events](const AsyncOperation&) { events.push_back("completed"); }));
+	Manager.Start(operation);
+
+	REQUIRE(TickUntilFinished(*operation));
+	CHECK(operation->GetState() == EAsyncOperationState::Failed);
+	CHECK(events == std::vector<std::string>{ "last output", "completed" });
+}
+
+TEST_CASE_FIXTURE(RunningOperations, "A cancelled operation runs what its work posted, before and after the cancel, before its completion callback")
+{
+	std::vector<std::string> events;
+	std::atomic<bool> posted{ false };
+	const std::shared_ptr<JobAsyncOperation> operation = MakeOperation([&](AsyncWorkerContext& context)
+		{
+			context.PostToMainThread(Threading::Job::Task([&events]() { events.push_back("before cancel"); }));
+			posted = true;
+			WaitUntil([&context]() { return context.IsCancellationRequested(); });
+			context.PostToMainThread(Threading::Job::Task([&events]() { events.push_back("after cancel"); }));
+			return false;
+		});
+	operation->SetOnCompleted(AsyncOperation::CompletionCallback([&events](const AsyncOperation&) { events.push_back("completed"); }));
+	Manager.Start(operation);
+	REQUIRE(WaitUntil([&posted]() { return posted.load(); }));
+
+	operation->RequestCancel();
+	REQUIRE(TickUntilFinished(*operation));
+	CHECK(operation->GetState() == EAsyncOperationState::Cancelled);
+	CHECK(events == std::vector<std::string>{ "before cancel", "after cancel", "completed" });
+}
+
+TEST_CASE_FIXTURE(RunningOperations, "Posted tasks run at each tick while the work goes on, and while a cancelled operation waits for it")
+{
+	std::atomic<int> ranCount{ 0 };
+	std::atomic<bool> workSawEachTask{ true };
+	const std::shared_ptr<JobAsyncOperation> operation = MakeOperation([&](AsyncWorkerContext& context)
+		{
+			// Each post waits for its task to run, which only a tick does while the work is still going
+			context.PostToMainThread(Threading::Job::Task([&ranCount]() { ++ranCount; }));
+			workSawEachTask = WaitUntil([&ranCount]() { return ranCount.load() == 1; });
+
+			WaitUntil([&context]() { return context.IsCancellationRequested(); });
+			context.PostToMainThread(Threading::Job::Task([&ranCount]() { ++ranCount; }));
+			workSawEachTask = workSawEachTask && WaitUntil([&ranCount]() { return ranCount.load() == 2; });
+			return false;
+		});
+	Manager.Start(operation);
+
+	CHECK(WaitUntil([this, &ranCount]()
+		{
+			Manager.Tick();
+			return ranCount.load() == 1;
+		}));
+	CHECK(operation->GetState() == EAsyncOperationState::Running);
+
+	operation->RequestCancel();
+	REQUIRE(TickUntilFinished(*operation));
+	CHECK(operation->GetState() == EAsyncOperationState::Cancelled);
+	CHECK(ranCount.load() == 2);
+	CHECK(workSawEachTask.load());
+}
+
+TEST_CASE_FIXTURE(RunningOperations, "Idle ticks run posted tasks too")
+{
+	std::atomic<bool> posted{ false };
+	std::atomic<bool> ran{ false };
+	const std::shared_ptr<JobAsyncOperation> operation = MakeOperation([&](AsyncWorkerContext& context)
+		{
+			context.PostToMainThread(Threading::Job::Task([&ran]() { ran = true; }));
+			posted = true;
+			return WaitUntil([&ran]() { return ran.load(); });
+		});
+	Manager.Start(operation);
+	REQUIRE(WaitUntil([&posted]() { return posted.load(); }));
+
+	Manager.TickIdle(1.0);
+	CHECK(ran.load());
+	CHECK_FALSE(operation->IsFinished());
+
+	REQUIRE(TickUntilFinished(*operation));
+	CHECK(operation->GetState() == EAsyncOperationState::Succeeded);
+}
+
+TEST_CASE_FIXTURE(RunningOperations, "At shutdown, tasks an operation's work posted are dropped, not run, and its completion callback doesn't fire")
+{
+	std::atomic<bool> posted{ false };
+	bool ran = false;
+	bool completed = false;
+	const std::shared_ptr<JobAsyncOperation> operation = MakeOperation([&](AsyncWorkerContext& context)
+		{
+			context.PostToMainThread(Threading::Job::Task([&ran]() { ran = true; }));
+			posted = true;
+			WaitUntil([&context]() { return context.IsCancellationRequested(); });
+			return false;
+		});
+	operation->SetOnCompleted(AsyncOperation::CompletionCallback([&completed](const AsyncOperation&) { completed = true; }));
+	Manager.Start(operation);
+	REQUIRE(WaitUntil([&posted]() { return posted.load(); }));
+
+	Manager.ShutDown();
+	CHECK_FALSE(ran);
+	CHECK_FALSE(completed);
 }

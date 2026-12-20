@@ -220,3 +220,61 @@ TEST_CASE("An operation's running time starts when the manager starts it and sto
 
 	manager.ShutDown();
 }
+
+TEST_CASE("What's posted to an operation in the tick it finishes runs before its completion callback, tasks those tasks post included")
+{
+	// The race a job makes when it posts and ends between the tick's first run of posted tasks and the finish check
+	AsyncOperationManager manager;
+	manager.Initialize();
+	std::vector<std::string> events;
+	TestOperation* operationPointer = nullptr;
+	const std::shared_ptr<TestOperation> operation = std::make_shared<TestOperation>("Posts then finishes", EAsyncOperationFlags::None,
+		[&events, &operationPointer](AsyncFrameBudget&)
+		{
+			TestOperation* const posting = operationPointer;
+			posting->PostToMainThread(Threading::Job::Task([&events, posting]()
+				{
+					events.push_back("posted");
+					posting->PostToMainThread(Threading::Job::Task([&events]() { events.push_back("posted by a task"); }));
+				}));
+			posting->Succeed();
+		});
+	operationPointer = operation.get();
+	operation->SetOnCompleted(AsyncOperation::CompletionCallback([&events](const AsyncOperation&) { events.push_back("completed"); }));
+	manager.Start(operation);
+
+	manager.Tick();
+	CHECK(operation->GetState() == EAsyncOperationState::Succeeded);
+	CHECK(events == std::vector<std::string>{ "posted", "posted by a task", "completed" });
+	manager.ShutDown();
+}
+
+TEST_CASE("Posted tasks run before the frame's budgets start timing, so they don't take the operations' time")
+{
+	AsyncOperationManager manager;
+	manager.Initialize();
+	manager.SetFrameBudget(20.0, 1024);
+
+	// Whether the operation's budget was spent after one unit of work, at each tick
+	std::vector<bool> exhausted;
+	const std::shared_ptr<TestOperation> operation = std::make_shared<TestOperation>("Budgeted", EAsyncOperationFlags::None,
+		[&exhausted](AsyncFrameBudget& budget)
+		{
+			budget.TryConsume(ResourceFinalizeCost());
+			exhausted.push_back(budget.IsExhausted());
+		});
+	manager.Start(operation);
+	const auto postSlowTask = [&operation]()
+	{
+		// Twice the budget
+		operation->PostToMainThread(Threading::Job::Task([]() { std::this_thread::sleep_for(std::chrono::milliseconds(40)); }));
+	};
+
+	postSlowTask();
+	manager.Tick();
+	postSlowTask();
+	manager.TickIdle(20.0);
+	CHECK(exhausted == std::vector<bool>{ false, false });
+
+	manager.ShutDown();
+}

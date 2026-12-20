@@ -22,8 +22,12 @@ class AsyncFrameBudget;
 //
 // Lifecycle of an operation:
 //   Start() -> OnStart()
-//   Tick()  -> OnTick(budget) each frame until the operation calls Complete()/Fail() or is cancelled
-//           -> once no worker jobs are outstanding: OnFinished(state), completion callback, OnCleanup(), operation released
+//   Tick()  -> every operation's posted tasks (AsyncOperation::PostToMainThread) first, before the frame's budgets start
+//              timing, finishing operations' too
+//           -> OnTick(budget) each frame until the operation calls Complete()/Fail() or is cancelled
+//           -> once no worker jobs are outstanding: the tasks they posted last, OnFinished(state), completion callback,
+//              OnCleanup(), operation released
+//   TickIdle() runs every operation's posted tasks too, before its budget starts timing.
 class AsyncOperationManager
 {
 public:
@@ -45,9 +49,9 @@ public:
 
 	// Once per frame, before the frame is built
 	void Tick();
-	// With the frame's spare time, after it's handed to the renderer: ticks running operations again with an idle budget
-	// of timeMS (AsyncFrameBudget::IsIdle). Operations only get more time here; finishing them, their callbacks and
-	// starting new ones stay in Tick().
+	// With the frame's spare time, after it's handed to the renderer: runs every operation's posted tasks and ticks the
+	// running ones again with an idle budget of timeMS (AsyncFrameBudget::IsIdle). Operations only get more time here;
+	// finishing them, their callbacks and starting new ones stay in Tick().
 	void TickIdle(double timeMS);
 
 public:
@@ -75,6 +79,8 @@ public:
 private:
 	// The render command arena and uploads left for this frame, less what idle ticks before it used
 	AsyncFrameBudget CreateFrameBudget(double timeBudgetMS, bool isIdle) const;
+	// Runs every operation's posted tasks, before a budget is created, so their time isn't the operations' budget
+	void RunPostedTasks();
 	// Ticks the foreground or the background operations, removing those that are done
 	void TickOperations(bool background, AsyncFrameBudget& budget);
 	// Ticks the foreground or the background operations that are still running, and nothing else

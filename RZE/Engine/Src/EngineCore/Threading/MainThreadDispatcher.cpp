@@ -6,27 +6,22 @@ namespace Threading
 {
 	void MainThreadDispatcher::Initialize()
 	{
-		std::lock_guard<std::mutex> lock(m_mutex);
-		m_mainThreadID = std::this_thread::get_id();
-		m_isShutDown = false;
+		{
+			std::lock_guard<std::mutex> lock(m_mutex);
+			m_mainThreadID = std::this_thread::get_id();
+		}
+		m_tasks.Open();
 	}
 
 	void MainThreadDispatcher::ShutDown()
 	{
-		std::lock_guard<std::mutex> lock(m_mutex);
-		m_isShutDown = true;
-		m_pendingTasks.clear();
+		m_tasks.Close();
 	}
 
-	void MainThreadDispatcher::Post(Job::Task task)
+	void MainThreadDispatcher::Post(Job::Task&& task)
 	{
-		std::lock_guard<std::mutex> lock(m_mutex);
-		if (m_isShutDown)
-		{
-			return;
-		}
-
-		m_pendingTasks.emplace_back(std::move(task));
+		// Refused while shut down, as the engine is going away
+		m_tasks.Post(std::move(task));
 	}
 
 	void MainThreadDispatcher::Drain()
@@ -34,17 +29,7 @@ namespace Threading
 		OPTICK_EVENT();
 		AssertExpr(IsMainThread());
 
-		std::vector<Job::Task> tasksToRun;
-		{
-			std::lock_guard<std::mutex> lock(m_mutex);
-			tasksToRun.swap(m_pendingTasks);
-		}
-
-		// Run outside the lock so tasks are free to Post() more work.
-		for (Job::Task& task : tasksToRun)
-		{
-			task.Call();
-		}
+		m_tasks.RunAll();
 	}
 
 	bool MainThreadDispatcher::IsMainThread() const
