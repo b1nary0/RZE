@@ -113,14 +113,38 @@ sequenceDiagram
 
 ### The title bar
 
-The menu bar is also the window's title bar: `EditorApp` turns off the OS's (`Window::SetCustomTitleBar`, [Windowing.md](../06-Platform-And-Infrastructure/Windowing.md#custom-title-bar)) before maximizing. On Windows a subclass of the window answers the OS's hit tests; on Linux the window is borderless and SDL's hit test asks the same `TitleBarLayout`. From left to right it has the logo, the version (dimmed, `Version::GetDisplayString()`), a divider, the menus, the window's title centred in the space left, and minimize, maximize (restore while maximized) and close buttons, the size of Windows' own. It's 40 px tall at 96 DPI, taller than the OS's title bar (31), to give the logo room, and never shorter than the OS's.
+The menu bar is also the window's title bar: `EditorApp` turns off the OS's (`Window::SetCustomTitleBar`, [Windowing.md](../06-Platform-And-Infrastructure/Windowing.md#custom-title-bar)) before maximizing. On Windows a subclass of the window answers the OS's hit tests; on Linux the window is borderless and SDL's hit test asks the same `TitleBarLayout`. From left to right it has the logo, the version (dimmed, `Version::GetDisplayString()`), its [status icon](#the-version-status-icon), a divider, the menus, the window's title centred in the space left, and minimize, maximize (restore while maximized) and close buttons, the size of Windows' own. It's 40 px tall at 96 DPI, taller than the OS's title bar (31), to give the logo room, and never shorter than the OS's.
 
 - **Moving and sizing.** Dragging the bar's free space moves the window, double-clicking it maximizes, and its top edge resizes, as with a normal title bar. Hovering the maximize button shows Windows 11's Snap Layouts. On Linux the other edges resize from a band just inside the window, and on Wayland double-clicking the bar does nothing ([known issue 36](../10-KnownIssues/Architectural-Notes-And-TODOs.md#36-wayland-limits-the-custom-title-bar-and-the-window)). While a menu is open the whole bar takes clicks, so a click on it closes the menu rather than moving the window.
-- **`Editor::TitleBar`** (`UI\TitleBar.h/.cpp`), which `MainMenuBar` owns and calls first and last in the bar, draws the logo, the version, the divider, the title and the buttons. It collects where the menus and buttons are as they're drawn and gives the window that `TitleBarLayout` at the end of the bar. The title and the button glyphs dim while the window isn't focused.
+- **`Editor::TitleBar`** (`UI\TitleBar.h/.cpp`), which `MainMenuBar` owns and calls first and last in the bar, draws the logo, the version, its status icon, the divider, the title and the buttons. It collects where the menus and buttons are as they're drawn and gives the window that `TitleBarLayout` at the end of the bar. The title and the button glyphs dim while the window isn't focused.
 - **The logo** is `RZE\logo.png`: the gizmo hexagon, "RZE" and a divider. It's authored at twice the 24 px it's drawn at (ImGui only samples a texture's top mip). The bar draws only its letters part (the first 108 of its 127 pixel columns), then the version, then its own divider (`EditorUI::AddVerticalDivider`) at the size and colour of the image's, so the version can sit between them. The divider has the image's gap either side, and the menus start past it. The splash screen still shows the whole image. Its source is `RZE\Assets\Editor\logo.svg`, which says how to render it again.
 - **Menu highlights.** A menu's header is hovered anywhere up and down the bar. `MainMenuBar` draws its highlight in place of ImGui's, inset from the bar a little, with [rounded corners](Editor-Framework.md#rounded-corners) and a dark grey edge.
 
 The Game keeps the OS's title bar.
+
+### The version status icon
+
+A small icon right of the version says whether this build is the newest. Each has a tooltip, and a click checks again.
+
+- **Up to date:** a white check on a green circle.
+- **Update available:** a white up arrow on an orange circle. The branch's upstream has a newer `Version.cpp` than the
+  running build, or this checkout has one on disk that hasn't been rebuilt yet. The tooltip says which.
+- **Couldn't check:** a yellow triangle with a dark "!". The tooltip says why: no git, offline, a timeout, no upstream
+  (every lane branch), a detached HEAD, or no source tree beside the build. A newer local version is still mentioned.
+- **Checking:** a spinner, at startup and after a click.
+
+`Editor::VersionCheck` (`Services\VersionCheck.h/.cpp`, owned by `EditorContext`) holds the status and draws nothing.
+`EditorApp` starts it once the editor is up. It runs as a background task (`EAsyncOperationFlags::Background`), so it
+shows in the status bar and Task History. It asks `Editor::VersionSource` (`Services\VersionSource.h/.cpp`), the one
+place that knows the source is git, so a later source only replaces that file:
+
+- `for-each-ref` finds the checked-out branch and its upstream, `ls-remote` gets the upstream's commit, a fetch by hash
+  gets it if it isn't here (`--no-write-fetch-head --refmap=`), and `show` reads its `Version.cpp`.
+  `Version::ParseSource` reads the numbers by CI's rule.
+- Nothing is written to the repository: no refs and no `FETCH_HEAD`, so a git tool's ahead/behind doesn't change.
+- Every call runs through `Process::Run` with a 15 s timeout and nothing that could prompt: no terminal, the askpass
+  variables and `core.askPass` emptied, `GCM_INTERACTIVE=never`. Closing the editor stops a running call at once.
+- The local version is read from `Engine\Src\EngineCore\Version.cpp` in the source tree the editor runs from.
 
 ## Edit: copy, paste and duplicate
 
@@ -171,6 +195,7 @@ flowchart TD
 - `Editor\Src\EditorMain.cpp`, `Editor\Src\EditorApp.h/.cpp`
 - `Editor\Src\UI\Framework\`, `Editor\Src\Commands\`, `Editor\Src\Services\` — see [Editor-Framework.md](Editor-Framework.md)
 - `Editor\Src\UI\MainMenuBar.h/.cpp`, `TitleBar.h/.cpp`, `RZE\logo.png` (source: `RZE\Assets\Editor\logo.svg`)
+- `Editor\Src\Services\VersionCheck.h/.cpp`, `VersionSource.h/.cpp` — the version status icon's check
 - `Editor\Src\Services\GameObjectClipboard.h/.cpp`, `GameObjectSnapshot.h/.cpp`, `Editor\Src\Commands\SceneCommands.cpp` (`PasteGameObjectsCommand`)
 - `Editor\Src\UI\Panels\` — see [Editor-Panels.md](Editor-Panels.md)
 - `Editor\Src\UI\Modals\AsyncOperationModal.h/.cpp`, `UnsavedChangesPrompt.h/.cpp`, `FileBrowserModal.h/.cpp`

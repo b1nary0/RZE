@@ -153,7 +153,8 @@ has.
 - **Time limit:** a hung job stops after 30 minutes on Linux, 60 on Windows.
 - **Version:** right after the checkout, `.github/scripts/read_version.py` reads RZE's version from
   `RZE/Engine/Src/EngineCore/Version.cpp` and sets `RZE_VERSION` for the artifact names. It fails the job if a part is
-  missing or appears twice.
+  missing or appears twice. The editor reads the same three lines by the same rule (`Version::ParseSource`) to compare
+  this build with the upstream's for the title bar's [version status icon](../07-Editor/Editor-Overview.md#the-version-status-icon).
 - **Failures:** a failing unit test fails the job, and so does a source the burner can't import (it exits with 1), or
   an Editor that fails the smoke test (below).
 

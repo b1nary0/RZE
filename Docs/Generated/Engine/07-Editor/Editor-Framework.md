@@ -37,6 +37,7 @@ flowchart TD
 | `GetPanels()` → `PanelManager` | Every registered panel. `Find<T>()` exists for rare cases; prefer sharing state through the context. |
 | `GetSceneDocument()` → `SceneDocument` | New, load, save and save-as for the scene, and whether it has unsaved changes (worked out from the undo history; see [Save point](#the-save-point-and-unsaved-changes)). `Save` and `SaveAs` return false if the file couldn't be written (logged): the scene stays modified, `SaveAs` keeps the file it had, and no `SceneSavedEvent` is published. `SaveWithPrompt(onDone)` saves straight away if the scene has a file; otherwise it opens the file browser in Save mode. It calls `onDone` with whether the scene was saved, or `onDone(false)` if the browser is cancelled. |
 | `GetGameBuilder()` → `GameBuilder` | File > Build Game / Launch Game, on a worker thread. See [Editor-Camera-And-Build-Launch.md](Editor-Camera-And-Build-Launch.md). |
+| `GetVersionCheck()` → `VersionCheck` | Whether a newer version is out, for the title bar's status icon. See [Editor-Overview.md](Editor-Overview.md#the-version-status-icon). |
 | `GetClipboard()` → `GameObjectClipboard` | Copy and paste of GameObjects, held in memory as `GameObjectSnapshot`s (see [Editor-Overview.md](Editor-Overview.md#edit-copy-paste-and-duplicate)). |
 | `GetThumbnails()` → `ThumbnailRenderer` | Renders scene and mesh thumbnails in the background. `Request(asset, force)`, and `AddToBrowser(request)` to wire a file browser up to it. See [Thumbnails-And-File-Browser.md](Thumbnails-And-File-Browser.md). |
 | `GetFileBrowser()` → `FileBrowserModal` | The thumbnail file browser for opening, saving and picking files (same page). |
@@ -371,7 +372,7 @@ Windows, popups, fields, buttons, checkboxes, images and highlights have slightl
 - `Editor\Src\UI\BottomDockArea.h/.cpp` — the bottom dock area
 - `Editor\Src\Commands\EditorCommand.h`, `CommandQueue.h/.cpp`, `SceneCommands`, `TransformCommands`, `PropertyCommands`, `HistoryCommands`, `UndoRecord`, `ParkedSubtree`
 - `Editor\Src\Commands\AssetFileCommands` — rename, delete and new folder, undoable
-- `Editor\Src\Services\SceneDocument`, `GameBuilder`, `GameObjectClipboard`, `GameObjectSnapshot`, `SelectionOutline` (the selection's outline, [Editor-Panels.md](Editor-Panels.md#selection)), `UndoHistory`, `ThumbnailRenderer`, `ProjectWatcher`, `AssetFiles`
+- `Editor\Src\Services\SceneDocument`, `GameBuilder`, `GameObjectClipboard`, `GameObjectSnapshot`, `SelectionOutline` (the selection's outline, [Editor-Panels.md](Editor-Panels.md#selection)), `UndoHistory`, `ThumbnailRenderer`, `ProjectWatcher`, `AssetFiles`, `VersionCheck`, `VersionSource`
 - `Editor\Src\UI\TaskTracker.h/.cpp` — the background tasks the status bar and Task History show (`EditorContext::GetTasks`)
 - `Editor\Src\UI\Modals\UnsavedChangesPrompt.h/.cpp`, `FileBrowserModal.h/.cpp`
 - `Editor\Src\UI\Widgets\FileTileGrid.h/.cpp` — the tile grid the file browser and the Content Browser share
