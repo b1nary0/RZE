@@ -2,9 +2,9 @@
 
 #include <string>
 
-// RZE's version, one for the whole repository (engine, RZEStudio, Game, tools): MAJOR.MINOR.PATCH. Each issue's commit
-// bumps it by the issue's type (.claude/workflow/linear.md). The numbers live in Version.cpp, so a bump recompiles one
-// file; CI reads them from there to name its artifacts.
+// RZE's version, one for the whole repository (engine, RZEStudio, Game, tools): MAJOR.MINOR.PATCH. A push bumps it,
+// by the largest call among the commits it sends (Tools/version.py bump; the rule is in .claude/workflow/linear.md).
+// The numbers live in Version.cpp, so a bump recompiles one file; CI and Tools/version.py read them from there.
 namespace Version
 {
 	// A version's three numbers, compared part by part: 0.10.0 is newer than 0.9.0

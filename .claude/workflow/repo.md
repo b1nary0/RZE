@@ -29,8 +29,8 @@ file; never stage, stash or restore them.
 ## Small issues
 
 Small means a few files, no new module, no change to the architecture, and about one short sitting. Its lighter verification
-is in `verify.md`. Each small issue still gets its own bump call and its own commit, bumping in landing order
-(`linear.md`, "The version").
+is in `verify.md`. Each small issue still gets its own bump call and its own commit; the version moves at
+the next push (`linear.md`, "The version").
 
 ## Overlap hints for planning
 

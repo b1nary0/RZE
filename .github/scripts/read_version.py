@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Reads RZE's version from RZE/Engine/Src/EngineCore/Version.cpp, for CI's artifact names.
+"""Reads RZE's version from RZE/Engine/Src/EngineCore/Version.cpp, for CI's artifact names, with Tools/version.py's
+parser (the one the push-time bump uses).
 
     python3 .github/scripts/read_version.py
 
@@ -7,12 +8,13 @@ Prints the version (0.9.0) and, on GitHub, sets RZE_VERSION for the job's later 
 k_major, k_minor, k_patch is missing or there twice, so a changed Version.cpp breaks the build rather than the names.
 Standard library only."""
 import os
-import re
 import sys
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-VERSION_CPP = os.path.join(REPO_ROOT, "RZE", "Engine", "Src", "EngineCore", "Version.cpp")
-PARTS = ("major", "minor", "patch")
+sys.path.insert(0, os.path.join(REPO_ROOT, "Tools"))
+import version  # noqa: E402 (Tools/version.py)
+
+VERSION_CPP = os.path.join(REPO_ROOT, version.VERSION_CPP)
 
 
 def fail(message):
@@ -27,19 +29,16 @@ def main():
     except OSError as error:
         fail(f"Can't read the version: {error}")
 
-    numbers = []
-    for part in PARTS:
-        found = re.findall(rf"^\s*constexpr int k_{part} = (\d+);", text, re.MULTILINE)
-        if len(found) != 1:
-            fail(f"Expected one line 'constexpr int k_{part} = <number>;', found {len(found)}")
-        numbers.append(str(int(found[0])))
+    try:
+        version_string = version.to_string(version.parse(text))
+    except version.VersionError as error:
+        fail(str(error))
 
-    version = ".".join(numbers)
-    print(version)
+    print(version_string)
     github_env = os.environ.get("GITHUB_ENV")
     if github_env:
         with open(github_env, "a", encoding="utf-8") as file:
-            file.write(f"RZE_VERSION={version}\n")
+            file.write(f"RZE_VERSION={version_string}\n")
 
 
 if __name__ == "__main__":
