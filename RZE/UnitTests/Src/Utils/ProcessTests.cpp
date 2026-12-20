@@ -123,7 +123,7 @@ namespace
 	{
 #ifdef _WIN32
 		const Filepath script = folder.GetFile("Lines.bat");
-		std::ofstream(script.GetAbsolutePath(), std::ios::binary) << "@echo one\r\n@echo two 1>&2\r\n@echo three\r\n@exit /b 3\r\n";
+		std::ofstream(script.GetAbsolutePath(), std::ios::binary) << "@echo one\r\n@1>&2 echo two\r\n@echo three\r\n@exit /b 3\r\n";
 #else
 		const Filepath script = folder.GetFile("Lines.sh");
 		std::ofstream(script.GetAbsolutePath(), std::ios::binary) << "echo one\necho two 1>&2\nprintf three\nexit 3\n";
