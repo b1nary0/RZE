@@ -123,11 +123,11 @@ pick test cases, `-s` to show passing checks). It needs no display, so CI runs i
 ## VS Code on Linux
 
 `Tools/Linux/VSCode/RZE.code-workspace` (open the workspace, not the repository folder) builds, runs and debugs with
-gdb: Ctrl+Shift+B builds Development, and F5 starts the Editor or the unit tests in Development or Debug, each building
-its configuration first. Its IntelliSense reads `compile_commands.json` at the repository root, which
-`Tools/Linux/GenerateCompileCommands.py` writes from the Makefiles (Development's flags unless told otherwise), so it
-sees the build's own defines and include paths; the file is gitignored and the build task regenerates it. Setup is in
-`Tools/Linux/VSCode/README.md`.
+gdb: Ctrl+Shift+B builds Development, and F5 starts the Editor, the Game, the unit tests or SourceAssetBurner (every
+source model, or one file it asks for) in Development, Debug or Retail, each building its configuration first. Its
+IntelliSense reads `compile_commands.json` at the repository root, which `Tools/Linux/GenerateCompileCommands.py`
+writes from the Makefiles (Development's flags unless told otherwise), so it sees the build's own defines and include
+paths; the file is gitignored and the build task regenerates it. Setup is in `Tools/Linux/VSCode/README.md`.
 
 ## Driving the running Editor
 

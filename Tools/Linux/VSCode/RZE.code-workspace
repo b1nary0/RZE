@@ -1,7 +1,7 @@
 // VS Code on Linux: open this file (code Tools/Linux/VSCode/RZE.code-workspace), not the repository folder.
 // Ctrl+Shift+B builds Development (optimized, with asserts and symbols) through the Sharpmake Makefiles, F5 debugs the
-// Editor or UnitTests with gdb, in Development, Debug or Retail, and IntelliSense reads compile_commands.json, which every
-// Development build regenerates (Tools/Linux/GenerateCompileCommands.py).
+// Editor, Game, UnitTests or SourceAssetBurner with gdb, in Development, Debug or Retail, and IntelliSense reads
+// compile_commands.json, which every Development build regenerates (Tools/Linux/GenerateCompileCommands.py).
 // Setup (once) is in README.md. Settings of your own go in your user settings or the repository's .vscode/.
 {
     "folders": [
@@ -194,6 +194,108 @@
                     { "description": "Pretty-print STL types", "text": "-enable-pretty-printing", "ignoreFailures": true }
                 ],
                 "preLaunchTask": "RZE: build retail"
+            },
+            {
+                "name": "Game (development)",
+                "type": "cppdbg",
+                "request": "launch",
+                "program": "${workspaceFolder:RZE}/RZE/_build/development/Game",
+                "args": [ "-scene", "${input:scene}" ],
+                "cwd": "${workspaceFolder:RZE}/RZE/_build/development",
+                "MIMode": "gdb",
+                "miDebuggerPath": "/usr/bin/gdb",
+                "setupCommands": [
+                    { "description": "Pretty-print STL types", "text": "-enable-pretty-printing", "ignoreFailures": true }
+                ],
+                "preLaunchTask": "RZE: build development"
+            },
+            {
+                "name": "Game (debug)",
+                "type": "cppdbg",
+                "request": "launch",
+                "program": "${workspaceFolder:RZE}/RZE/_build/debug/Game",
+                "args": [ "-scene", "${input:scene}" ],
+                "cwd": "${workspaceFolder:RZE}/RZE/_build/debug",
+                "MIMode": "gdb",
+                "miDebuggerPath": "/usr/bin/gdb",
+                "setupCommands": [
+                    { "description": "Pretty-print STL types", "text": "-enable-pretty-printing", "ignoreFailures": true }
+                ],
+                "preLaunchTask": "RZE: build debug"
+            },
+            {
+                "name": "Game (retail)",
+                "type": "cppdbg",
+                "request": "launch",
+                "program": "${workspaceFolder:RZE}/RZE/_build/retail/Game",
+                "args": [ "-scene", "${input:scene}" ],
+                "cwd": "${workspaceFolder:RZE}/RZE/_build/retail",
+                "MIMode": "gdb",
+                "miDebuggerPath": "/usr/bin/gdb",
+                "setupCommands": [
+                    { "description": "Pretty-print STL types", "text": "-enable-pretty-printing", "ignoreFailures": true }
+                ],
+                "preLaunchTask": "RZE: build retail"
+            },
+            // SourceAssetBurner without arguments burns every source model under RZE/Assets/3D, as the burn assets
+            // task does. Retail compiles logging out, so it prints nothing; its exit code still reports failures.
+            {
+                "name": "SourceAssetBurner (development)",
+                "type": "cppdbg",
+                "request": "launch",
+                "program": "${workspaceFolder:RZE}/RZE/_build/development/SourceAssetBurner",
+                "args": [],
+                "cwd": "${workspaceFolder:RZE}/RZE/_build/development",
+                "MIMode": "gdb",
+                "miDebuggerPath": "/usr/bin/gdb",
+                "setupCommands": [
+                    { "description": "Pretty-print STL types", "text": "-enable-pretty-printing", "ignoreFailures": true }
+                ],
+                "preLaunchTask": "RZE: build development"
+            },
+            {
+                "name": "SourceAssetBurner (debug)",
+                "type": "cppdbg",
+                "request": "launch",
+                "program": "${workspaceFolder:RZE}/RZE/_build/debug/SourceAssetBurner",
+                "args": [],
+                "cwd": "${workspaceFolder:RZE}/RZE/_build/debug",
+                "MIMode": "gdb",
+                "miDebuggerPath": "/usr/bin/gdb",
+                "setupCommands": [
+                    { "description": "Pretty-print STL types", "text": "-enable-pretty-printing", "ignoreFailures": true }
+                ],
+                "preLaunchTask": "RZE: build debug"
+            },
+            {
+                "name": "SourceAssetBurner (retail)",
+                "type": "cppdbg",
+                "request": "launch",
+                "program": "${workspaceFolder:RZE}/RZE/_build/retail/SourceAssetBurner",
+                "args": [],
+                "cwd": "${workspaceFolder:RZE}/RZE/_build/retail",
+                "MIMode": "gdb",
+                "miDebuggerPath": "/usr/bin/gdb",
+                "setupCommands": [
+                    { "description": "Pretty-print STL types", "text": "-enable-pretty-printing", "ignoreFailures": true }
+                ],
+                "preLaunchTask": "RZE: build retail"
+            },
+            // One source model: its only argument, a path from RZE/RZE (paths resolve from the executable's tree, not
+            // the working directory)
+            {
+                "name": "SourceAssetBurner: one file (development)",
+                "type": "cppdbg",
+                "request": "launch",
+                "program": "${workspaceFolder:RZE}/RZE/_build/development/SourceAssetBurner",
+                "args": [ "${input:sourceFile}" ],
+                "cwd": "${workspaceFolder:RZE}/RZE/_build/development",
+                "MIMode": "gdb",
+                "miDebuggerPath": "/usr/bin/gdb",
+                "setupCommands": [
+                    { "description": "Pretty-print STL types", "text": "-enable-pretty-printing", "ignoreFailures": true }
+                ],
+                "preLaunchTask": "RZE: build development"
             }
         ],
         "inputs": [
@@ -208,6 +310,12 @@
                 "type": "promptString",
                 "description": "doctest test cases to run (wildcards allowed, e.g. Undo*)",
                 "default": "*"
+            },
+            {
+                "id": "sourceFile",
+                "type": "promptString",
+                "description": "Source model to burn, from RZE/RZE (an .obj or .fbx under Assets/3D)",
+                "default": "Assets/3D/Cube.obj"
             }
         ]
     }
