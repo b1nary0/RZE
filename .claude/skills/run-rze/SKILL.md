@@ -197,7 +197,7 @@ make -C RZE -j"$(nproc)"                        # Development; config=debug or c
 ./RZE/_build/development/UnitTests              # exit code 0 = all passed
 ```
 
-Setup (once): `sudo dnf install clang lld make dotnet-sdk-8.0 SDL3-devel libshaderc-devel assimp-devel`, as in the README.
+Setup (once): `sudo dnf install clang lld make dotnet-sdk-10.0 SDL3-devel libshaderc-devel assimp-devel`, as in the README.
 Warnings are errors (`-Werror`), as on Windows.
 
 ### Drive

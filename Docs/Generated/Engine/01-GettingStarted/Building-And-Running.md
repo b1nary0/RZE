@@ -8,11 +8,11 @@ only the tools differ.
 
 | | Windows | Linux |
 |---|---|---|
-| Tools | Visual Studio 2026 with the C++ workload (the v145 toolset) and Windows SDK 10.0.26100, .NET 8 or later (for Sharpmake) | `sudo dnf install clang lld make dotnet-sdk-8.0` |
+| Tools | Visual Studio 2026 with the C++ workload (the v145 toolset) and Windows SDK 10.0.26100, .NET 8 or later (for Sharpmake) | `sudo dnf install clang lld make dotnet-sdk-10.0` (any `dotnet-sdk-*` from 8.0 on; Fedora 45 no longer packages 8.0) |
 | Libraries | Committed under `ThirdParty\` (SDL3, assimp, Optick, DirectXTK) | `sudo dnf install SDL3-devel libshaderc-devel assimp-devel` |
 | Graphics | Direct3D 11 | An OpenGL 4.5 core driver |
 
-Linux is developed on Fedora 44 under KDE Plasma (Wayland), with an NVIDIA driver. On Windows, `Tools\RZEHub.exe`
+Linux is developed on Fedora 45 under KDE Plasma (Wayland), with an NVIDIA driver. On Windows, `Tools\RZEHub.exe`
 (a GUI front-end, whose source isn't in this repo) expects the depot at `C:\dev\RZE`; nothing else does.
 
 ## The canonical build sequence
@@ -161,7 +161,7 @@ has.
 | | `Windows.yml` | `Linux.yml` |
 |---|---|---|
 | Runner | `windows-2025-vs2026`: VS 2026 (v145) and the Windows SDK 10.0.26100 that `RZE.sharpmake.cs` targets. Named explicitly, so a move of `windows-latest` can't change the toolchain | `ubuntu-latest`, in a `fedora:44` container (Ubuntu has no SDL3 packages) |
-| Setup | MSBuild, .NET 8 (pinned, as images drop SDKs after their end of support) | `dnf install` of the Linux prerequisites above |
+| Setup | MSBuild, .NET 8 (pinned, as images drop SDKs after their end of support) | `dnf install` of the Linux prerequisites above, with `dotnet-sdk-8.0`, which Fedora 44 still packages |
 | Generate | `GenerateSolutions.bat` | `GenerateSolutions.sh` |
 | Build | `msbuild -m RZE/RZE.sln /p:Configuration=<config> /p:Platform=x64` | `make config=<config> -j$(nproc)` in `RZE/` |
 | Then | `UnitTests.exe`, `SourceAssetBurner.exe`, the smoke test | `UnitTests`, `SourceAssetBurner`, the smoke test |
