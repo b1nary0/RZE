@@ -1,13 +1,16 @@
-**Setup on Windows:**
+**Setup on Windows** (Visual Studio 2026, Direct3D 11):
 
-NOTE: YOU CURRENTLY NEED YOUR DEPOT IN **C:\dev\RZE** FOR RZEHUB TO WORK.
-
-Once you have the repo locally:
-1) Run Tools/RZEHub.exe
-2) Open and build solution. Pick **Development** in Visual Studio's configuration list the first time (optimized, with
-   asserts and symbols; Visual Studio remembers it). Debug is unoptimized, for stepping through code line by line
-3) Click Burn Assets then Asset Copy in RZE Hub
-5) Start Editor project or Game project (Game is default)
+1) Install Visual Studio 2026 with the **Desktop development with C++** workload (the v145 toolset and Windows SDK
+   10.0.26100), and the .NET SDK 8 or later (for Sharpmake). The libraries are committed under `RZE\ThirdParty`
+2) Generate the solution: `cd RZE` and run `GenerateSolutions.bat` (again whenever a source file is added or
+   removed). It writes `RZE.sln`, and turns on the repository's git hooks
+3) Build: open `RZE.sln` and pick **Development** in Visual Studio's configuration list the first time (optimized,
+   with asserts and symbols; Visual Studio remembers it). Debug is unoptimized, for stepping through code line by
+   line, and Retail is the build that ships. From a Developer Command Prompt, the same build is
+   `msbuild RZE.sln /m /p:Configuration=Development /p:Platform=x64`
+4) Burn the assets: `_build\development\SourceAssetBurner.exe`
+5) Start the Editor or the Game: `_build\development\Editor.exe` or `_build\development\Game.exe`, optionally with
+   `-scene Sponza.scene`. To run one from Visual Studio, set it as the startup project
 
 **Setup on Linux** (Fedora 45, with an OpenGL 4.5 driver):
 

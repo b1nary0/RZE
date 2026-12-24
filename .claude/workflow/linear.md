@@ -6,8 +6,8 @@ Per repository, never synced. The shared rules (archiving, the API key, views, e
 **Workspace and teams**
 - The workspace is `rze` (urlKey `rze`). Team **RZE**, key `RZE`. Issue identifiers `RZE-<n>` are assigned by Linear.
 - Other teams in the workspace aren't worked from here.
-- Projects: Rendering, RZEStudio, Asset Pipeline, GameObject infrastructure, Cleanup, MeshEditor, RZE Hub, Linux,
-  Windows, Engine Core, Build, Test.
+- Projects: Rendering, RZEStudio, Asset Pipeline, GameObject infrastructure, Cleanup, Claude Cleanup, MeshEditor,
+  Linux, Windows, Engine Core, Build, Test.
 - **If an item's project or shape is unclear, ask before creating it**, not after.
 
 ## Writing an issue

@@ -23,7 +23,7 @@ RZE/                    (repo root)
   .ci/                   — CI: the Jenkinsfile, its step scripts, the Editor smoke test, the version reader
   Docs/                  — hand-written design notes + this generated knowledgebase
   DrawIO/                — original architecture diagrams (source for several diagrams reproduced here)
-  Tools/                 — RZEHub.exe, Sharpmake, Assimp, Optick binaries
+  Tools/                 — Sharpmake, Assimp, Optick binaries; the git hooks and version scripts
 ```
 
 ## Module dependency graph

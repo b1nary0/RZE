@@ -12,8 +12,8 @@ only the tools differ.
 | Libraries | Committed under `ThirdParty\` (SDL3, assimp, Optick, DirectXTK) | `sudo dnf install SDL3-devel libshaderc-devel assimp-devel` |
 | Graphics | Direct3D 11 | An OpenGL 4.5 core driver |
 
-Linux is developed on Fedora 45 under KDE Plasma (Wayland), with an NVIDIA driver. On Windows, `Tools\RZEHub.exe`
-(a GUI front-end, whose source isn't in this repo) expects the depot at `C:\dev\RZE`; nothing else does.
+Linux is developed on Fedora 45 under KDE Plasma (Wayland), with an NVIDIA driver. The depot can be anywhere on
+either platform.
 
 ## The canonical build sequence
 

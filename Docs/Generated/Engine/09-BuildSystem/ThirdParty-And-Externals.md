@@ -67,9 +67,6 @@ committed straight into `ThirdParty/`.
 
 ## `Tools/`: bundled binaries (not source)
 
-- `Tools/RZEHub.exe`, Windows only: a launcher GUI whose source isn't in this repo. It runs `SourceAssetBurner` for
-  you ("Burn Assets") and expects the depot at `C:\dev\RZE`. Its "Asset Copy" button ran `AssetCpy.bat`, which was
-  removed when the Game started reading the source tree, so that button no longer works.
 - `Tools/Assimp/`: `assimp.dll`, `assimp.exe`, `assimp_viewer.exe`.
 - `Tools/Optick/Optick.exe`: the Optick profiler's viewer, Windows only. On Linux, `driver.py optick` takes a capture
   over Optick's network protocol instead (the `run-rze` skill, [EditorHarness-And-Drivers.md](../07-Editor/EditorHarness-And-Drivers.md)).
