@@ -23,6 +23,8 @@ flowchart TD
 - **Worker threads** do work that doesn't touch engine state: reading and parsing files, decoding textures, running build scripts.
 - The **render thread** owns the D3D11 device and executes queued render commands (see [Low-Level-Renderer-Module.md](../04-Rendering/Low-Level-Renderer-Module.md)).
 
+**Which thread is the main thread** is recorded once, in `Utils/Threading.h` (namespace `Threading`, the home for threading concepts every module shares). `RZE_Engine::Run` calls `Threading::SetMainThread()` before anything else (the unit tests' `main` does too); calling it again from another thread asserts. `Threading::IsMainThread()` is lock-free, so it's cheap enough for every log line (`TraceLogLine` uses it to send worker lines through the dispatcher) and every main-thread assert. Rendering uses the same identity, since it can see Utils but not the Engine: `RenderThread`'s controlling calls and `MemArena` assert it ([Low-Level-Renderer-Module.md](../04-Rendering/Low-Level-Renderer-Module.md#threads)).
+
 ## The job system (`Engine\Src\EngineCore\Threading\JobSystem\`)
 
 A fixed pool of `MAX_WORKER_THREADS = 4` workers pulling from two queues, one per [lane](#background-work).

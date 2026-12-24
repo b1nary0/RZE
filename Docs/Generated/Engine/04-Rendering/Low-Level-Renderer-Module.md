@@ -150,9 +150,15 @@ A GL context can be current on only one thread at a time, so the device says whe
 - Shutdown attaches it on the main thread again after the render thread has joined.
 
 On DX11 both are nothing. `RenderThread::RunWhileIdle(func)` runs `func` **on the render thread** while the caller
-waits: that's how ImGui's texture updates reach the device from the main thread. It must be called from the thread
-that called `Initialize`, like `Shutdown`, and both assert it: the shutdown pass doesn't run idle tasks, which is only
-safe because the two can't overlap.
+waits: that's how ImGui's texture updates reach the device from the main thread. It must be called from the main
+thread, like `Shutdown`, and both assert it: the shutdown pass doesn't run idle tasks, which is only safe because the
+two can't overlap.
+
+The main thread is the engine's one identity, `Threading::IsMainThread()` (`Utils/Threading.h`, see
+[Threading-And-Jobs.md](../06-Platform-And-Infrastructure/Threading-And-Jobs.md)). Everything that feeds the render
+thread asserts it: `RenderThread::Initialize`, `Shutdown`, `RunWhileIdle`, `PushCommand` and `SignalProcess`, and
+`MemArena::Alloc` and `Cycle`. The producer queue and the arena have no lock, so a command made or pushed from a worker
+would race the frame.
 
 A resource can be let go on any thread, the main thread among them, which has no GL context. So `GLDevice::DeleteLater`
 queues GL object names, and the render thread deletes them at the next Present. DX11 needs none of this: COM's
