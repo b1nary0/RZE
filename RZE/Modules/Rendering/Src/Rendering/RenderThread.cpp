@@ -27,6 +27,10 @@ namespace Rendering
 
 		m_controllingThreadID = std::this_thread::get_id();
 		m_windowHandle = windowHandle;
+		// A Shutdown leaves both set, and the new thread would end on its first pass. Before it starts, nothing else
+		// reads them.
+		m_shuttingDown = false;
+		m_processSignal = false;
 
 		m_device = GFXDeviceFactory::CreateGFXDevice();
 		m_device->SetWindow(m_windowHandle);

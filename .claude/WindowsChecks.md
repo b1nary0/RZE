@@ -50,10 +50,11 @@ Things to know on this machine (2026-11-10):
 - **A1. Generate and build.** `GenerateSolutions.bat`, then build Debug, Development and Retail (`/W3 /WX`). Expect no
   errors or warnings.
 - **A2. Unit tests.** `UnitTests.exe` in `RZE\_build\debug`, `development` and `retail`: exit code 0. Afterwards
-  `RZE\_build\debug\ProjectData` and `RZE\_build\development\ProjectData` don't exist. Expected now: 609 test cases
-  in Debug and Development, 572 in Retail, which leaves out the 37 behind `RZE_DEVEL`, `RZE_ASSERTS_ENABLED`,
+  `RZE\_build\debug\ProjectData` and `RZE\_build\development\ProjectData` don't exist. Expected now: 632 test cases
+  in Debug and Development, 595 in Retail, which leaves out the 37 behind `RZE_DEVEL`, `RZE_ASSERTS_ENABLED`,
   `RZE_RENDER_STATS` and `RZE_OPTIMIZATION_SWITCH_ENABLED`. Linux runs 9 more, in `Utils\Linux` and
-  `Rendering\OpenGL`, which Windows doesn't build. The counts in the check issues are Linux's from when each was written; this one is current.
+  `Rendering\OpenGL`, which Windows doesn't build. The 9 in the "Real device" suite make a hidden window and a DX11 device; without
+  a display they skip, passing. The counts in the check issues are Linux's from when each was written; this one is current.
 - **A3. Burn.** `RZE\_build\debug\SourceAssetBurner.exe`: exit code 0, no `[Error]` line.
 - **Smoke.** `driver.ps1 launch -Harness -Config debug -Scene Sponza.scene -SettleSeconds 20 -AppArgs
   '-gfxliveobjects'`, `shot`, `close`: the scene renders, `closed code=0`, the log has no `[Error]` line and ends

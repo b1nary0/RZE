@@ -64,7 +64,8 @@ namespace Rendering
 		RenderThread();
 
 	public:
-		// The thread that calls Initialize controls this one: Shutdown and RunWhileIdle must be called from it
+		// The thread that calls Initialize controls this one: Shutdown and RunWhileIdle must be called from it. Initialize
+		// can run again after Shutdown, with a new device.
 		void Initialize(void* windowHandle, const GFXDeviceOptions& deviceOptions);
 		void Shutdown();
 
