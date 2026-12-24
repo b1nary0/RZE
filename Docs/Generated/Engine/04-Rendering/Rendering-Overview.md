@@ -12,7 +12,7 @@ flowchart TD
     end
     subgraph L2["2 - How to submit it: Rendering::Renderer (Modules/Rendering)"]
         direction LR
-        API["Renderer:: static calls"] --> Queue["command queue<br/>(MemArena-backed)"] --> Thread["render thread"]
+        API["Renderer:: static calls"] --> Queue["command queue<br/>(in MemArenas)"] --> Thread["render thread"]
     end
     subgraph L3["3 - The GPU API: the RHI (Driver/)"]
         direction LR

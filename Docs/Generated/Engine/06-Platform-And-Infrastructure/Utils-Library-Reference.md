@@ -36,7 +36,7 @@ All spatial values follow [World-Conventions.md](../02-Architecture/World-Conven
 
 ## Memory (`Memory\`)
 
-Covered in depth in [Memory-Management.md](Memory-Management.md): `ByteStream.h/.cpp` (binary asset serialization), `MemoryUtils.h/.cpp` (`Kilobytes`/`Megabytes`/`Gigabytes`, `AlignSize`).
+Covered in depth in [Memory-Management.md](Memory-Management.md): `MemArena.h/.cpp` (a linear arena), `ByteStream.h/.cpp` (binary asset serialization), `MemoryUtils.h/.cpp` (`Kilobytes`/`Megabytes`/`Gigabytes`, `AlignSize`).
 
 ## Platform (`Platform/`)
 
@@ -83,7 +83,7 @@ Covered in depth in [Memory-Management.md](Memory-Management.md): `ByteStream.h/
 - `Utils/Src/UtilsPCH.h` — the precompiled header, and the base of Engine's: std containers, Utils core and the Utils math headers
 - `Utils/Src/Utils/PrimitiveDefs.h`, `Utils.h`, `Functor.h`, `StringUtils.h`, `TimeUtils.h`, `Threading.h`, `StatsWindow.h`, `LiveIDAllocator.h`, `LiveObjectPtr.h`, `Conversions.h`
 - `Utils/Src/Utils/Math/Units.h`, `Math.h`, `Vector2D.h`, `Vector3D.h`, `Vector4D.h`, `Matrix4x4.h`, `Quaternion.h`, `Plane.h`, `BoundingBox.h`, `Frustum.h`, `Ray.h`, `ViewProjection.h`
-- `Utils/Src/Utils/Memory/ByteStream.h`, `MemoryUtils.h`
+- `Utils/Src/Utils/Memory/ByteStream.h`, `MemArena.h`, `MemoryUtils.h`
 - `Utils/Src/Utils/Platform/Platform.h`, `Filepath.h`, `File.h`, `FileNames.h`, `Folders.h`, `FolderWatcher.h`, `Shell.h`, `Process.h` (and the shared `Process.cpp`), `TypeNames.h`, `CmdLine.h`, `Timers/HiResTimer.h`, `Timers/PreciseSleep.h`; their `Windows/` and `Linux/` implementations
 - `Utils/Src/Utils/Interfaces/Resource.h`
 - `Utils/Src/Utils/Reflect/Reflection.h`, `ReflectDB.h/.cpp`

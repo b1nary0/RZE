@@ -11,11 +11,10 @@ around — see [Module-Dependency-Graph.md](../02-Architecture/Module-Dependency
 
 ## Directory map
 
-- `Renderer.h` / `.cpp` — the public static-method facade (`class Renderer`, no instance state besides a static `RenderThread`). This is the only entry point game/engine code should call.
+- `Renderer.h` / `.cpp` — the public static-method facade (`class Renderer`, all static: it owns the `RenderThread` and the two command arenas). This is the only entry point game/engine code should call.
 - `RenderThread.h` / `.cpp` — the worker thread that owns the `IGFXDevice` and executes queued commands.
 - `RenderThreadCommands.cpp` — what each command does on the render thread: one private `RenderThread::Execute` overload per command, each a forward to the device or a resource.
 - `RenderCommand.h` — `RenderCommandType` (an `enum class`) + one POD struct per command, all deriving `RenderCommand`.
-- `MemArena.h` / `.cpp` — the frame-scoped bump allocator backing every render command.
 - `BufferHandle.h`/`.cpp`, `ShaderHandle.h` — opaque `shared_ptr`-wrapping handle types.
 - `Driver/` — the RHI:
   - `GFXDevice.h` (`IGFXDevice`), `GFXBuffer.h` (`IVertexBuffer`, `IIndexBuffer`, `IConstantBuffer`, `ITextureBuffer2D`, `ETextureFormat`, `GFXTextureBufferParams`), `ShaderTypes.h` (`IVertexShader`, `IPixelShader`, `IComputeShader`), `TypeDefines.h`;
@@ -56,9 +55,9 @@ sequenceDiagram
 
     Game->>RT: Renderer::DevicePresent() -> SignalProcess()
     RT->>RT: wait for previous ProcessCommands() to finish
-    RT->>Arena: MemArena::Cycle() (reset/rotate for next frame)
     RT->>Prod: swap producerQueue <-> consumerQueue
     RT->>RT: set m_processSignal, wake render thread
+    Game->>Arena: swap the two arenas, Reset() the new producer
     loop drain consumerQueue
         RT->>Cons: pop RenderCommand*
         RT->>Dev: Execute(command), by command->type
@@ -66,17 +65,17 @@ sequenceDiagram
     end
 ```
 
-1. **`MemArena`** — a bump allocator over two buffers of 256 MB each (`MEM_ARENA_SIZE`, `MemoryUtils::Megabytes(256)`, passed to `MemArena::InitializeArena` in `Renderer::Initialize`). Commands are allocated from the producer buffer; `Cycle()` swaps it with the consumer buffer, so the commands the render thread is executing stay valid while the next frame's are written. `MemArena::AllocType<T>()` placement-news a `T` inside arena memory. Tracks a pressure level (`PressureValue::LOW`/`MED`/`HIGH`), last-frame allocation size, and peak usage — surfaced live in the Editor's [status bar](../07-Editor/Status-Bar-And-Settings.md#the-status-bar).
-2. Every `Renderer::*` static call allocates a `RenderCommand_*` struct out of the arena, fills in parameters (deep-copying transient data where needed), and pushes it onto `RenderThread::m_producerQueue` via `PushCommand`. Creation calls (`CreateVertexBuffer`, `CreateVertexShader`, etc.) synchronously return a caller-visible handle wrapping a `shared_ptr` to the backend's object, made by the device's factory (`IGFXDevice::CreateVertexBuffer`, ...) — but that object is only populated **later**, asynchronously, when the render thread actually executes the command (`cmd->bufferPtr->Allocate(...)`). Callers get a handle immediately and must not assume the resource is ready before the render thread has processed it.
-3. **`RenderThread`** runs a dedicated `std::thread` looping `Update()`, waiting on a `std::condition_variable` (`m_updateCondition`/`m_processSignal`). `Renderer::DevicePresent()` calls `SignalProcess()`, which waits for prior processing to finish, calls `MemArena::Cycle()`, swaps `m_producerQueue`/`m_consumerQueue` (classic double-buffered command queue — the header notes these queues are "guaranteed to be contiguous as its backed by MemArena"), then wakes the render thread. `ProcessCommands()` drains the consumer queue with a `switch (command->type)` that hands each command to its own `Execute` overload (`RenderThreadCommands.cpp`), which forwards it to the device or a resource, and explicitly destructs each command afterward (`command->~RenderCommand()`) — memory is reused via the arena's next `Cycle()`, never `delete`d individually. `Shutdown()` first runs what was pushed since the last frame as one last batch (`SignalProcess()`): left in the producer queue, those commands would never run or be destroyed, and the handles they hold (shaders the scene and stages released while shutting down, the last UI frame's textures) would keep their GPU objects alive. It waits for that batch, then sets `m_shuttingDown` and the signal together under `m_updateMutex`; `Update()` checks the flag under that lock as it wakes and returns `false`, which ends the thread's loop, so the thread can't miss it and wait again. `Initialize` clears both again, so a `RenderThread` (and the `Renderer`) can start again after `Shutdown`, with a new device: the unit tests' "Real device" suite starts one per test.
+1. **The command arenas** — `Renderer` owns two [`MemArena`](../06-Platform-And-Infrastructure/Memory-Management.md#memarena)s of 64 MB each (`k_commandArenaSize`, `Renderer.cpp`). Commands are made in the producer arena while the render thread runs the batch in the consumer arena. After each hand-off, `Renderer::SubmitCommands` swaps the two and resets the new producer. That's safe because `SignalProcess()` only returns once the previous batch has run. `Renderer::GetCommandArenaStats()` gives the size, the last frame's use and the peak, shown live in the Editor's [status bar](../07-Editor/Status-Bar-And-Settings.md#the-status-bar).
+2. Every `Renderer::*` static call allocates a `RenderCommand_*` struct out of the producer arena (`AllocateCommand<T>()`), fills in parameters ([what a command keeps alive](#what-a-command-keeps-alive)), and pushes it onto `RenderThread::m_producerQueue` via `PushCommand`. Creation calls (`CreateVertexBuffer`, `CreateVertexShader`, etc.) synchronously return a caller-visible handle wrapping a `shared_ptr` to the backend's object, made by the device's factory (`IGFXDevice::CreateVertexBuffer`, ...) — but that object is only populated **later**, asynchronously, when the render thread actually executes the command (`cmd->bufferPtr->Allocate(...)`). Callers get a handle immediately and must not assume the resource is ready before the render thread has processed it.
+3. **`RenderThread`** runs a dedicated `std::thread` looping `Update()`, waiting on a `std::condition_variable` (`m_updateCondition`/`m_processSignal`). `Renderer::DevicePresent()` and `Submit()` call `SignalProcess()`, which waits for prior processing to finish, swaps `m_producerQueue`/`m_consumerQueue` (a double-buffered command queue), then wakes the render thread. The `RenderThread` knows nothing about arenas: a command's memory only has to last until its batch has run. `ProcessCommands()` drains the consumer queue with a `switch (command->type)` that hands each command to its own `Execute` overload (`RenderThreadCommands.cpp`), which forwards it to the device or a resource, and explicitly destructs each command afterward (`command->~RenderCommand()`) — its memory is reused when `Renderer` resets the arena, never `delete`d individually. `Shutdown()` first runs what was pushed since the last frame as one last batch (`SignalProcess()`): left in the producer queue, those commands would never run or be destroyed, and the handles they hold (shaders the scene and stages released while shutting down, the last UI frame's textures) would keep their GPU objects alive. It waits for that batch, then sets `m_shuttingDown` and the signal together under `m_updateMutex`; `Update()` checks the flag under that lock as it wakes and returns `false`, which ends the thread's loop, so the thread can't miss it and wait again. `Initialize` clears both again, so a `RenderThread` (and the `Renderer`) can start again after `Shutdown`, with a new device: the unit tests' "Real device" suite starts one per test.
 4. This decouples game/render-logic submission from GPU-thread execution — a hand-rolled version of the "render command list"/deferred-context pattern, implemented without any API's deferred contexts.
 
 ### Arena allocations
 
-- **Alignment.** Each allocation starts aligned: `AllocType<T>()` asks for `alignof(T)`, and raw data (buffer contents copied into a command) for `alignof(std::max_align_t)`, which is 16 with clang on Linux and 8 with MSVC. Without it, a command after data of an odd size (the `U32` indices of a mesh with an odd number of triangles) would start 4 bytes off. Over-aligned types are refused at compile time, since the arena's memory comes from `new[]` and is only aligned for `max_align_t`. The padding counts as used, so with no spill the frame's total is the arena's position, which [`AsyncFrameBudget`](../05-AssetPipeline/Asset-Import-Runtime.md) estimates from.
-- **When it's full.** An allocation that doesn't fit, its padding included, comes from the heap instead: zeroed like the arena's memory and held by the buffer it was allocated for (`ArenaBuffer::overflow`). `Cycle()` frees it when it hands that buffer out again, once the render thread has run its commands, and logs `[Warning] Rendering memory arena was full: <N> KB in <M> allocations went to the heap this frame` for each frame that spilled. Asset uploads mostly stay inside the arena, because the async loader budgets them against it (from an estimate based on last frame), so spills come mainly from what isn't budgeted. With the arena cut to 1 MB, Sponza still loads, with 47 frames spilling up to 11 MB.
-- **Size.** 256 MB a buffer covers far more than frames use (Sponza's load peaks at about 12 MB), but the size also caps one asset load step: [`AsyncFrameBudget::CanEverAfford`](../05-AssetPipeline/Asset-Import-Runtime.md) fails a step that needs more than the size less 8 MB. A mesh step copies a whole submesh's vertices and indices into a command, so the largest submesh decides it: Mountain's, about 28 MB, is the largest today. A texture step needs only 256 bytes, since its texels are moved into the command, not copied. Windows commits both buffers up front, and the Debug CRT writes to every byte of a `new[]`, so a larger size costs memory in every Windows process; on Linux, pages are only backed once used.
-- **Pressure** (`GetPressureValue`) is the last frame's total against one buffer's size: `MED` from 60%, `HIGH` from 90%. The last frame's total (`GetTotalMemoryAllocatedLastFrame`) and the session's peak (`GetPeakUsedBytes`) include what spilled, so they can be more than the arena's size, and show what a frame really needed.
+- **Alignment.** Each allocation starts aligned: `AllocType<T>()` asks for `alignof(T)`, and raw data for `alignof(std::max_align_t)`, which is 16 with clang on Linux and 8 with MSVC. Without it, a command after data of an odd size would start misaligned. Over-aligned types are refused at compile time, since the arena's memory comes from `new[]` and is only aligned for `max_align_t`. The padding counts as used.
+- **When it's full.** An allocation that doesn't fit, its padding included, comes from the heap instead, zeroed like the arena's own memory. `Reset()` frees it and logs `[Warning] Render command arena was full: <N> KB in <M> allocations went to the heap (arena size <N> KB)`. An arena is reset when it's reused, so the warning comes one frame after the overflow.
+- **Size.** The arenas hold commands and what a frame updates (constants, instances), not the data meshes and textures are made from. Frames use under 2 MB in the project's scenes, 15 MB with 25,000 objects and 54 MB with 100,000 (`Tools/StressScene`), so 64 MB leaves room. Windows commits both up front, and the Debug CRT writes to every byte of a `new[]`, so a larger size costs memory in every Windows process. On Linux, pages are only backed once used.
+- **Figures.** `Renderer::GetCommandArenaStats()` returns `CommandArenaStats`: the size of one arena, what the last frame used and the most any frame has used. The last two include what came from the heap, so they can be more than the size, and show what a frame really needed.
 
 ### What a command keeps alive
 
@@ -84,7 +83,8 @@ The render thread runs a frame behind, so a command must not point at anything t
 
 | What | Held as |
 |---|---|
-| Buffer contents (`CreateVertexBuffer`, `CreateIndexBuffer`, `CreateConstantBuffer`, `UpdateVertexBuffer`, `UploadDataToBuffer`) | Copied into the arena |
+| Data a frame updates (`UpdateVertexBuffer`, `UploadDataToBuffer`) and a constant buffer's first contents (`CreateConstantBuffer`) | Copied into the arena |
+| A mesh's vertices and indices (`CreateVertexBuffer`, `CreateIndexBuffer`) | A `std::vector` moved into the command, which frees it when it's destroyed, once the buffer is made |
 | A texture's texels (`CreateTextureBuffer2D`) | A `TexelBuffer`, which owns them and frees them with the function they came with (e.g. `stbi_image_free`) when the command is destroyed, once the texture is made |
 | GPU objects: buffers, textures, render targets, shaders | Their handles, which share ownership (`shared_ptr`) |
 | Readback results (`ReadTexel`, `ReadTexture`, `ReadBackBuffer`) | `shared_ptr`s shared with whoever asked |
@@ -157,8 +157,8 @@ two can't overlap.
 The main thread is the engine's one identity, `Threading::IsMainThread()` (`Utils/Threading.h`, see
 [Threading-And-Jobs.md](../06-Platform-And-Infrastructure/Threading-And-Jobs.md)). Everything that feeds the render
 thread asserts it: `RenderThread::Initialize`, `Shutdown`, `RunWhileIdle`, `PushCommand` and `SignalProcess`, and
-`MemArena::Alloc` and `Cycle`. The producer queue and the arena have no lock, so a command made or pushed from a worker
-would race the frame.
+`Renderer` wherever it uses its arenas. The producer queue and the arenas have no lock, so a command made or pushed
+from a worker would race the frame.
 
 A resource can be let go on any thread, the main thread among them, which has no GL context. So `GLDevice::DeleteLater`
 queues GL object names, and the render thread deletes them at the next Present. DX11 needs none of this: COM's
@@ -368,7 +368,7 @@ On DX11, the reads go through one helper on the render thread: it creates a `D3D
 
 - **Optick:** `OPTICK_EVENT` / `OPTICK_THREAD("Render Thread")` are spread through the render thread and main loop, viewable in the bundled `Tools/Optick/Optick.exe` on Windows; on Linux, `driver.py optick` takes a capture over Optick's network protocol.
 - **Graphics debugger markers:** each `Renderer::Begin(name)` / `End()` pair becomes a named region, so captures group draws by pass (`ForwardRenderStage`, `PickRenderStage`, ...): `D3DPERF_BeginEvent` on DX11, built only when a profiler is attached (`D3DPERF_GetStatus()`, checked once per batch), and a `KHR_debug` group on GL (`glPushDebugGroup`), always, since they're cheap. RenderDoc shows both. On Linux, `driver.py launch --renderdoc` and `renderdoc-capture` take a capture.
-- **Command memory:** the Editor's status bar shows `RenderCommand MemArena: <N> KB / 256.00 MB · peak <N> KB`, the arena memory used by last frame's commands, out of one buffer's size; both figures include what spilled to the heap. Compare it before and after a change to see its render-path cost.
+- **Command memory:** the Editor's status bar shows `RenderCommand MemArena: <N> KB / 64.00 MB · peak <N> KB`, the arena memory used by last frame's commands, out of one arena's size. Both figures include what spilled to the heap. Compare it before and after a change to see its render-path cost.
 - **Render thread stats:** `Renderer::GetRenderThreadStats()` (`RenderThreadStats`, safe from any thread) gives how long the render thread is busy per frame, Present included, and the part spent in Present. A frame runs from one present to the next, averaged over a `StatsWindow` that the first present starts. The Editor's status bar shows them.
 
 ## Key files
@@ -379,7 +379,7 @@ On DX11, the reads go through one helper on the render thread: it creates a `D3D
 - `Modules/Rendering/Src/Rendering/TexelBuffer.h/.cpp` — texels an upload owns
 - `Modules/Rendering/Src/Rendering/UIFrameData.h/.cpp` — a UI frame's draw data and the textures it draws
 - `Modules/Rendering/Src/Rendering/TexelReadback.h`, `TextureReadback.h`
-- `Modules/Rendering/Src/Rendering/MemArena.h/.cpp`
+- `Utils/Src/Utils/Memory/MemArena.h/.cpp` — the arena class the command arenas are made of
 - `Modules/Rendering/Src/Rendering/BufferHandle.h/.cpp`, `ShaderHandle.h`
 - `Modules/Rendering/Src/Rendering/RenderingDefines.h` — the rasterizer, blend and depth states, `ViewportParams`
 - `Modules/Rendering/Src/Rendering/Driver/GFXDevice.h`, `GFXBuffer.h` (`ETextureFormat`, `GFXTextureBufferParams`), `ShaderTypes.h`, `TypeDefines.h`, `GFXDeviceFactory.h/.cpp`, `GraphicsAPI.h`
