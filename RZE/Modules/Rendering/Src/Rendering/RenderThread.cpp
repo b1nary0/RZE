@@ -300,7 +300,10 @@ namespace Rendering
 		// Keeps the capacity, so steady-state frames don't allocate
 		m_consumerQueue.clear();
 
-		m_device->FinishReadbacks();
+		{
+			OPTICK_EVENT("FinishReadbacks");
+			m_device->FinishReadbacks();
+		}
 
 #ifdef RZE_RENDER_STATS
 		UpdateStats(batchStart, hasPresented);

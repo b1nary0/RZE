@@ -100,6 +100,16 @@ MaterialInstance::EShader MaterialInstance::ChooseShader(const MaterialValues& v
 	return EShader::Untextured;
 }
 
+MaterialInstance::ShaderHandles MaterialInstance::LoadShaders()
+{
+	ShaderHandles shaders;
+	for (size_t index = 0; index < shaders.size(); ++index)
+	{
+		shaders[index] = LoadShader(static_cast<EShader>(index));
+	}
+	return shaders;
+}
+
 void MaterialInstance::SetValues(const MaterialValues& values)
 {
 	m_values = values;

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <Graphics/Material.h>
 #include <Graphics/MeshBatches.h>
 #include <Graphics/MeshInstanceFormat.h>
 #include <Graphics/RenderData/AmbientOcclusionData.h>
@@ -63,6 +64,9 @@ private:
 	// @TODO temp until ShaderTechniques are properly implemented
 // (could be a while)
 	TypedResourceHandle<VertexShader> m_vertexShader;
+	// Only held, so they stay loaded between one scene's materials and the next's. Each material has its own handle to
+	// the one it draws with.
+	MaterialInstance::ShaderHandles m_materialShaders;
 
 	// How the view being rendered is lit (ViewLightingLayout)
 	Rendering::ConstantBufferHandle m_viewLightingBuffer;

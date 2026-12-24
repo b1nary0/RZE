@@ -1145,10 +1145,12 @@ class OptickReader:
         return text
 
 
-def optick_decode(raw):
-    """The main thread's frames and scopes from a raw capture stream: (frequency, frames, events), where frames are
-    (start, finish) ticks of each CPU frame and events (start, finish, name) of every main-thread scope"""
-    frequency, main_thread, names, frames, events_by_thread = None, None, [], [], {}
+def optick_decode(raw, thread_name=None):
+    """A thread's frames and scopes from a raw capture stream: (frequency, frames, events), where frames are (start,
+    finish) ticks and events (start, finish, name) of every scope of the thread. The main thread's frames, without a
+    thread_name, are the CPU frames. Another thread's are its outermost scopes, less its waits ("Wait..."): a batch of
+    commands each, for the render thread."""
+    frequency, main_thread, names, frames, events_by_thread, thread_names = None, None, [], [], {}, []
     at = 0
     while at + 12 <= len(raw):
         _, size, response_type, _ = struct.unpack_from("<IIHH", raw, at)
@@ -1160,9 +1162,10 @@ def optick_decode(raw):
             frequency = reader.take("q")
             reader.take("QI")  # origin, precision
             reader.take("qq")  # time slice
+            thread_names = []
             for _ in range(reader.take("I")):  # threads: id, process id, name, max depth, priority, mask
                 reader.take("QI")
-                reader.string()
+                thread_names.append(reader.string())
                 reader.take("iiI")
             for _ in range(reader.take("I")):  # fibers
                 reader.take("Q")
@@ -1188,18 +1191,65 @@ def optick_decode(raw):
                 thread_events.append(reader.take("qqI"))
     if frequency is None or not frames:
         raise DriverError("The capture had no description board or no frames")
-    events = [(start, finish, names[index] if index < len(names) else "?")
-              for start, finish, index in events_by_thread.get(main_thread, []) if finish >= start]
+    thread = main_thread
+    if thread_name is not None:
+        if thread_name not in thread_names:
+            raise DriverError("No thread called %s. The capture has: %s" % (thread_name, ", ".join(sorted(set(thread_names)))))
+        if thread_names.count(thread_name) > 1:
+            raise DriverError("%d threads are called %s, so it doesn't say which one to report on"
+                              % (thread_names.count(thread_name), thread_name))
+        thread = thread_names.index(thread_name)
+    # By start, an outer scope before the ones it starts with
+    events = sorted(((start, finish, names[index] if index < len(names) else "?")
+                     for start, finish, index in events_by_thread.get(thread, []) if finish >= start),
+                    key=lambda event: (event[0], -event[1]))
+    if thread_name is not None:
+        frames, end = [], -1
+        for start, finish, name in events:
+            if start >= end:
+                end = finish
+                if not name.startswith("Wait"):
+                    frames.append((start, finish))
+        if not frames:
+            raise DriverError("%s has no scopes in the capture" % thread_name)
     return frequency, sorted(frames), events
 
 
-def optick_report(raw, scopes, subtract, top):
-    """Per frame: its time, the time in each of scopes, and the frame less the time in subtract; then the main
-    thread's top scopes by time a frame. A scope given matches every scope whose name contains it, since OPTICK_EVENT()
-    names a scope by its whole signature, which differs between compilers ("void GameScene::Update()" with clang,
-    "void __cdecl GameScene::Update(void)" with MSVC): "GameScene::Update(" picks out one function. Scopes inside
-    another that matches the same name count once."""
-    frequency, frames, events = optick_decode(raw)
+def optick_worst_frames(frequency, frames, events, count):
+    """The longest frames, longest first, each with when it started and its costliest scopes by the time spent in them
+    and not in a scope inside them. Time no scope covers so counts for the scope around it."""
+    to_ms = 1000.0 / frequency
+    starts = [start for start, _ in frames]
+    own_times = [{} for _ in frames]
+    calls = [{} for _ in frames]
+    open_scopes = []  # (finish, frame, name) of the scopes around the current one
+    for start, finish, name in events:
+        while open_scopes and open_scopes[-1][0] <= start:
+            open_scopes.pop()
+        frame = bisect.bisect_right(starts, start) - 1
+        if frame < 0 or start > frames[frame][1]:
+            continue
+        own_times[frame][name] = own_times[frame].get(name, 0.0) + (finish - start) * to_ms
+        calls[frame][name] = calls[frame].get(name, 0) + 1
+        if open_scopes and open_scopes[-1][1] == frame:
+            own_times[frame][open_scopes[-1][2]] -= (finish - start) * to_ms
+        open_scopes.append((finish, frame, name))
+
+    lines = ["the %d longest frames, with their scopes by their own time (less the scopes inside them):" % min(count, len(frames))]
+    for i in sorted(range(len(frames)), key=lambda i: frames[i][0] - frames[i][1])[:count]:
+        lines.append("  %8.2f ms, %.3f s in" % ((frames[i][1] - frames[i][0]) * to_ms, (frames[i][0] - frames[0][0]) / frequency))
+        for name, own in sorted(own_times[i].items(), key=lambda item: -item[1])[:6]:
+            lines.append("    %8.2f  %s%s" % (own, name, " x%d" % calls[i][name] if calls[i][name] > 1 else ""))
+    return "\n".join(lines)
+
+
+def optick_report(raw, scopes, subtract, top, worst=0, thread_name=None):
+    """Per frame: its time, the time in each of scopes, and the frame less the time in subtract; then the thread's top
+    scopes by time a frame, and its worst frames (optick_decode says what a thread's frames are). A scope given matches
+    every scope whose name contains it, since OPTICK_EVENT() names a scope by its whole signature, which differs between
+    compilers ("void GameScene::Update()" with clang, "void __cdecl GameScene::Update(void)" with MSVC):
+    "GameScene::Update(" picks out one function. Scopes inside another that matches the same name count once."""
+    frequency, frames, events = optick_decode(raw, thread_name)
     to_ms = 1000.0 / frequency
     starts = [start for start, _ in frames]
     wanted = list(dict.fromkeys(scopes + subtract))
@@ -1209,7 +1259,7 @@ def optick_report(raw, scopes, subtract, top):
     per_frame = [dict() for _ in frames]
     totals = {}
     open_until = {}
-    for start, finish, name in sorted(events):
+    for start, finish, name in events:
         frame = bisect.bisect_right(starts, start) - 1
         if frame < 0 or start > frames[frame][1]:
             continue
@@ -1249,9 +1299,11 @@ def optick_report(raw, scopes, subtract, top):
             share = 100.0 * sum(per_frame[i].get(name, 0.0) for i in kept) / sum(values)
             lines.append("%s: %.1f%% of frame time less %s" % (name, share, " and ".join(subtract)))
     if top:
-        lines.append("main thread's top scopes, ms a frame:")
+        lines.append("%s's top scopes, ms a frame:" % (thread_name or "main thread"))
         for name, total in sorted(totals.items(), key=lambda item: -item[1])[:top]:
             lines.append("  %8.3f  %s" % (total / len(frames), name))
+    if worst:
+        lines.append(optick_worst_frames(frequency, frames, events, worst))
     return "\n".join(lines)
 
 
@@ -1399,7 +1451,9 @@ def main():
     p.add_argument("--out", help="also save the raw stream here")
     p.add_argument("--scopes", default="", help="comma-separated scope names to time a frame, e.g. GameScene::Update")
     p.add_argument("--subtract", default="", help="comma-separated scope names whose time to take off each frame's")
-    p.add_argument("--top", type=int, default=0, help="also list the main thread's N costliest scopes")
+    p.add_argument("--top", type=int, default=0, help="also list the thread's N costliest scopes")
+    p.add_argument("--worst", type=int, default=0, help="also list the thread's N longest frames, with what took their time")
+    p.add_argument("--thread", help='report on this thread instead of the main one, e.g. "Render Thread"')
     commands.add_parser("state", help="the Editor's state: scene, modified, selection, undo, objects (--harness)")
     p = commands.add_parser("object", help="an object's components and transform (--harness)")
     p.add_argument("name")
@@ -1478,8 +1532,8 @@ def main():
             print(summary)
             scopes = [name for name in args.scopes.split(",") if name]
             subtract = [name for name in args.subtract.split(",") if name]
-            if scopes or subtract or args.top:
-                print(optick_report(raw, scopes + [name for name in subtract if name not in scopes], subtract, args.top))
+            if scopes or subtract or args.top or args.worst or args.thread:
+                print(optick_report(raw, scopes + [name for name in subtract if name not in scopes], subtract, args.top, args.worst, args.thread))
         elif c == "renderdoc-capture":
             print(summarize_capture(send("renderdoc_capture", timeout=args.timeout)))
     except DriverError as error:

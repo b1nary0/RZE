@@ -13,6 +13,10 @@
 
 // What each render command does on the render thread: RenderThread::ProcessCommands calls the Execute for its type.
 // What touches the graphics API is the device's (IGFXDevice) or the resource's.
+//
+// Optick scopes: one per frame and pass, by name, one per command that compiles a shader or uploads a mesh or texture,
+// and one for the present. The rest have none, since there can be thousands a frame. Their time counts towards the
+// scope around them.
 namespace Rendering
 {
 	void RenderThread::Execute(RenderCommand_ImGuiRender& command)
@@ -23,16 +27,19 @@ namespace Rendering
 
 	void RenderThread::Execute(RenderCommand_BeginFrame& command)
 	{
+		OPTICK_PUSH_DYNAMIC(command.frameName);
 		BeginProfilerEvent(command.frameName);
 	}
 
 	void RenderThread::Execute(RenderCommand_EndFrame&)
 	{
 		EndProfilerEvent();
+		OPTICK_POP();
 	}
 
 	void RenderThread::Execute(RenderCommand_Begin& command)
 	{
+		OPTICK_PUSH_DYNAMIC(command.drawSetName);
 		BeginProfilerEvent(command.drawSetName);
 
 		m_device->BeginDrawSet();
@@ -42,6 +49,7 @@ namespace Rendering
 	{
 		// #TODO form the api such that we can verify Begin() and End() calls for sanity checks
 		EndProfilerEvent();
+		OPTICK_POP();
 	}
 
 #ifdef RZE_RENDER_STATS
@@ -96,6 +104,7 @@ namespace Rendering
 
 	void RenderThread::Execute(RenderCommand_CreateVertexBuffer& command)
 	{
+		OPTICK_EVENT("CreateVertexBuffer");
 		command.bufferPtr->SetDynamic(command.isDynamic);
 		const float* const vertices = command.vertices.empty() ? nullptr : command.vertices.data();
 		command.bufferPtr->Allocate(vertices, command.capacityBytes, 1, command.stride);
@@ -103,6 +112,7 @@ namespace Rendering
 
 	void RenderThread::Execute(RenderCommand_CreateIndexBuffer& command)
 	{
+		OPTICK_EVENT("CreateIndexBuffer");
 		command.bufferPtr->Allocate(command.indices.data(), sizeof(U32), static_cast<U32>(command.indices.size()));
 	}
 
@@ -113,21 +123,25 @@ namespace Rendering
 
 	void RenderThread::Execute(RenderCommand_CreateTextureBuffer2D& command)
 	{
+		OPTICK_EVENT("CreateTextureBuffer2D");
 		command.bufferPtr->Allocate(command.texels.GetTexels(), command.params);
 	}
 
 	void RenderThread::Execute(RenderCommand_CreateVertexShader& command)
 	{
+		OPTICK_EVENT("CreateVertexShader");
 		command.bufferPtr->Create(command.filepath, command.shaderInputLayout);
 	}
 
 	void RenderThread::Execute(RenderCommand_CreatePixelShader& command)
 	{
+		OPTICK_EVENT("CreatePixelShader");
 		command.bufferPtr->Create(command.filepath);
 	}
 
 	void RenderThread::Execute(RenderCommand_CreateComputeShader& command)
 	{
+		OPTICK_EVENT("CreateComputeShader");
 		command.bufferPtr->Create(command.filepath);
 	}
 

@@ -40,8 +40,12 @@ public:
 		// Some textures, but no normal map
 		DiffuseOnly,
 		// A normal map, with or without diffuse and specular maps (HasDiffuseMap, HasSpecularMap)
-		NormalMapped
+		NormalMapped,
+
+		Count
 	};
+	// A handle to each EShader, by its value
+	using ShaderHandles = std::array<TypedResourceHandle<PixelShader>, static_cast<size_t>(EShader::Count)>;
 
 	// Where the pixel shaders read a material's buffer (MaterialBuffer in Common/PixelResources.hlsli)
 	static constexpr U32 k_bufferSlot = 1;
@@ -65,6 +69,9 @@ public:
 	static GraphicsLayouts::InstanceMaterialLayout BuildInstanceData(const Vector3D& tint, float shininess, float opacity, EBlendMode blendMode);
 	// The shader values draw with. Plain values in and out, so it's testable without a GPU.
 	static EShader ChooseShader(const MaterialValues& values);
+	// Loads every shader a material can draw with. Compiling one takes tens of milliseconds of the render thread, and
+	// it's unloaded with the last material using it, so the caller holds these for as long as materials come and go.
+	static ShaderHandles LoadShaders();
 
 	// For tools: the material's shader and textures
 	static void DescribeProperties(PropertyBuilder<MaterialInstance>& properties);
