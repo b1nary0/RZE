@@ -88,9 +88,10 @@ quadrantChart
 This entry used to say the job system was only used by the Editor's build, busy-spun in `Wait()`, contended on one `try_lock` mutex, and couldn't hand results back. Since the async loading work:
 - `PushJob` returns a `JobHandle`, and `Wait` / `WaitForIdle` block on condition variables instead of spinning;
 - `MainThreadDispatcher`, and each async operation's own queue (`AsyncOperation::PostToMainThread`), hand results back to the main thread. An operation's posted tasks run before its completion callback;
-- scene loading parses and decodes on the workers.
+- scene loading parses and decodes on the workers;
+- the pool is sized from the CPU's hardware threads (4 to 16 workers), where it was a fixed 4.
 
-Still true: `MAX_WORKER_THREADS` is a fixed 4 rather than based on the core count. See [Threading-And-Jobs.md](../06-Platform-And-Infrastructure/Threading-And-Jobs.md).
+Still open: several long foreground jobs, such as the game build, can fill the pool. See [Threading-And-Jobs.md](../06-Platform-And-Infrastructure/Threading-And-Jobs.md).
 
 ## 5. Dead code: `old_RenderCommands.h` (fixed)
 

@@ -12,7 +12,7 @@ flowchart TD
         I["Step 4<br/>TickIdle() with spare time,<br/>then sleep until the next frame"]
         D --> U --> R --> I
     end
-    J["Worker threads (4)<br/>JobScheduler jobs:<br/>file I/O, parsing, builds"]
+    J["Worker threads (4 to 16)<br/>JobScheduler jobs:<br/>file I/O, parsing, builds"]
     X["Render thread<br/>runs last frame's<br/>commands on D3D11"]
     U -->|"PushJob"| J
     J -.->|"Post(task)"| D
@@ -27,7 +27,20 @@ flowchart TD
 
 ## The job system (`Engine\Src\EngineCore\Threading\JobSystem\`)
 
-A fixed pool of `MAX_WORKER_THREADS = 4` workers pulling from two queues, one per [lane](#background-work).
+A pool of workers pulling from two queues, one per [lane](#background-work). `Initialize` sizes it once, from the CPU's hardware threads (`JobScheduler::ComputeWorkerCount`):
+
+- Each **dedicated thread** keeps one. They're listed in `EDedicatedThread` (`JobScheduler.h`): main and render today. A new thread of that kind, such as audio, gets a line there, and the pool adjusts.
+- **One more stays free** (`k_spareThreadCount`) for the OS, the graphics driver and other programs.
+- **The workers get the rest,** from 4 (`k_minWorkerCount`) to 16 (`k_maxWorkerCount`).
+
+| Hardware threads | Workers | Background jobs at once |
+|---|---|---|
+| 4, or unknown | 4 | 2 |
+| 8 | 5 | 2 |
+| 16 | 13 | 6 |
+| 32 | 16 | 8 |
+
+It's only a count: no thread is pinned, and the OS decides what runs where. On a 4-thread CPU the minimum wins, so there are more threads than the CPU has. Idle workers sleep. The log says what was chosen: "Job system started: 16 workers for 32 hardware threads".
 
 | Type | What it is |
 |---|---|
@@ -38,7 +51,7 @@ A fixed pool of `MAX_WORKER_THREADS = 4` workers pulling from two queues, one pe
 
 On shutdown, queued jobs are abandoned (never run), running ones finish, then the workers are joined. Started in `RZE_Engine::Init()`, stopped in `BeginShutDown()` ([Engine-Startup-And-Frame-Loop.md](../02-Architecture/Engine-Startup-And-Frame-Loop.md)).
 
-Don't `Wait()` from a worker on a job that might be queued behind you; with only four workers that can deadlock.
+Don't `Wait()` from a worker on a job that might be queued behind you; if every worker does that, none is left to run it, and they deadlock.
 
 ## Background work
 
@@ -46,7 +59,7 @@ Some work nobody is waiting on, such as rendering thumbnails, shouldn't slow dow
 
 | | Foreground | Background |
 |---|---|---|
-| **Jobs** (`Threading::EJobLane`) | Taken first | A worker only takes one when no foreground job is queued, and background jobs **never run on every worker at once** (at most `MAX_WORKER_THREADS − 1`), so a foreground job always has a worker free to start on |
+| **Jobs** (`Threading::EJobLane`) | Taken first | A worker only takes one when no foreground job is queued, and background jobs run on **at most half the workers** (`GetMaxActiveBackgroundJobs()`), which leaves the rest for foreground jobs. Long foreground jobs can still fill the pool |
 | **Async operations** (`EAsyncOperationFlags::Background`) | Ticked first, sharing the 8 ms budget | Ticked after, with 2 ms and a quarter of the upload allowance of their own; their `PushWorkerJob`s go to the background lane |
 
 An operation flagged `Background` gets both automatically. A paced frame's spare time also goes to async operations (`AsyncOperationManager::TickIdle`), foreground first, so background work takes up idle time before the main thread sleeps. See [Asset-Import-Runtime.md](../05-AssetPipeline/Asset-Import-Runtime.md#async-operations) for the flags.
