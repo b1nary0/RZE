@@ -2,7 +2,7 @@
 """Reads RZE's version from RZE/Engine/Src/EngineCore/Version.cpp, for CI's artifact names, with Tools/version.py's
 parser (the one each landing's sync uses).
 
-    python3 .github/scripts/read_version.py
+    python3 .ci/scripts/read_version.py
 
 Prints the version (0.9.0) and, on GitHub, sets RZE_VERSION for the job's later steps. Fails (exit code 1) if any of
 k_major, k_minor, k_patch is missing or there twice, so a changed Version.cpp breaks the build rather than the names.

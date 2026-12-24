@@ -1,9 +1,10 @@
 @rem RZE's git hooks (Tools/git-hooks: the version check before a push) and Version.cpp's merge driver (keeps the
 @rem higher version), in this clone's own config. Only at the top of a git checkout (not a source copy inside another
-@rem repository) and not on CI. A core.hooksPath set to another folder is left alone, with a warning.
+@rem repository) and not on CI (CI set, as most CI systems and RZE's Jenkinsfile do). A core.hooksPath set to another
+@rem folder is left alone, with a warning.
 @setlocal
 @set "ROOT=%~dp0.."
-@if not defined GITHUB_ACTIONS call :GitHooks
+@if not defined CI call :GitHooks
 "../Tools/Sharpmake/Sharpmake.Application.exe" "/sources('RZE.sharpmake.cs')"
 @exit /b %ERRORLEVEL%
 

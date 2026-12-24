@@ -11,7 +11,7 @@ namespace
 	const char* const k_versionSource =
 		"namespace\n"
 		"{\n"
-		"\t// CI reads these three lines (.github/scripts/read_version.py): keep each as \"constexpr int k_<part> = <number>;\"\n"
+		"\t// CI reads these three lines (.ci/scripts/read_version.py): keep each as \"constexpr int k_<part> = <number>;\"\n"
 		"\tconstexpr int k_major = 1;\n"
 		"\tconstexpr int k_minor = 10;\n"
 		"\tconstexpr int k_patch = 3;\n"

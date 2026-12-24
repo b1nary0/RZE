@@ -8,8 +8,9 @@ cd "$(dirname "$0")"
 
 # RZE's git hooks (Tools/git-hooks: the version check before a push) and Version.cpp's merge driver (keeps the higher
 # version), in this clone's own config. Only at the top of a git checkout (not a source copy inside another
-# repository) and not on CI. A core.hooksPath set to another folder is left alone, with a warning.
-if [ -z "${GITHUB_ACTIONS:-}" ] && command -v git >/dev/null 2>&1 \
+# repository) and not on CI (CI set, as most CI systems and RZE's Jenkinsfile do). A core.hooksPath set to another
+# folder is left alone, with a warning.
+if [ -z "${CI:-}" ] && command -v git >/dev/null 2>&1 \
     && cdup=$(git -C .. rev-parse --show-cdup 2>/dev/null) && [ -z "$cdup" ]; then
     hooks=$(git -C .. config --get core.hooksPath || true)
     if [ -z "$hooks" ]; then

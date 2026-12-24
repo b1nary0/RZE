@@ -145,14 +145,18 @@ and `.claude/WindowsChecks.md` says how to run them. See
 
 ## CI
 
-CI is the Jenkins job `RZE` on the build machine. Its pipeline is defined in the job itself, not in the repository.
+CI is the Jenkins job `RZE` on the build machine. Its pipeline is `.ci/Jenkinsfile`, read from the commit being built
+("Pipeline script from SCM"), so a change to CI is a commit like any other. The job itself names only the repository,
+the branch and the script path. The steps are `.ci/windows.ps1` and `.ci/linux.sh`: one argument picks the step.
 
 - **Trigger:** it polls `look-what-claude-can-do` on the GitHub remote every minute and builds a new commit when it
   sees one, so it builds only what was pushed, and only that branch. Pull requests and other branches aren't built,
   and a push that only changes docs builds too. One build runs at a time; pushes made during a build are built after it.
 - **Machine:** one Windows agent (label `rze`), running in the signed-in desktop session. The Linux steps run in WSL,
   in the `FedoraLinux-45` distribution as the user `builder`, with a clone of their own checked out at the same
-  commit. WSL gets none of the Windows environment unless `WSLENV` names it.
+  commit. WSL gets none of the Windows environment unless `WSLENV` names it: the variables every step gets are one
+  list in the Jenkinsfile (`stepVariables`), which `runStep` also puts in `WSLENV`. Today that's `CI=true`, which
+  tells `GenerateSolutions` to leave the clone's git config alone.
 - **Order:** Windows, then Linux. Each platform starts from a clean tree (`git clean -ffdx`) and generates once, then
   runs `debug`, `development` and `retail` one after another, since each compile uses every core.
 - **Per configuration:** build, `UnitTests` (its JUnit results are recorded on the build), `SourceAssetBurner`, then
@@ -173,14 +177,14 @@ the first 8 characters of the commit hash: `RZE/_build/<config>` for each, `RZE/
 `logo.png`. The executables read their data from the source tree, so the archive keeps that layout, `logo.png` included
 (the splash image and the title bar's logo; the title bar draws the version only after it). It has no `Engine/Src`, so
 the title bar shows no [version status icon](../07-Editor/Editor-Overview.md#the-version-status-icon) there. The
-archive's name has no version yet. `.github/scripts/read_version.py` reads it from
+archive's name has no version yet. `.ci/scripts/read_version.py` reads it from
 `RZE/Engine/Src/EngineCore/Version.cpp`, by the rule the editor uses (`Version::ParseSource`), but the job doesn't run
 it. Every build also keeps each configuration's results, `results/<platform>-<config>`: `unittests.xml` and the smoke
 test's output.
 
 ### Editor smoke test
 
-`.github/scripts/editor_smoke.py` starts EditorHarness ([EditorHarness-And-Drivers.md](../07-Editor/EditorHarness-And-Drivers.md))
+`.ci/scripts/editor_smoke.py` starts EditorHarness ([EditorHarness-And-Drivers.md](../07-Editor/EditorHarness-And-Drivers.md))
 on `Sponza.scene` and talks to it over its JSON protocol. It fails the job if:
 
 - the harness isn't ready, or the scene hasn't loaded, within 120 s;
@@ -195,15 +199,19 @@ on `Sponza.scene` and talks to it over its JSON protocol. It fails the job if:
   of the warnings below. On Linux the flag only logs that OpenGL has no such report.
 
 Errors and warnings the Editor logs don't fail it: each distinct line is listed once with its count in the build's
-log (annotations on the run only when `GITHUB_ACTIONS` is set). Every build keeps its output, `app.log` (the Editor's
-output) and `shot.png` (the frame), under `results/<platform>-<config>/smoke`. On the build machine the ten frames come
+log, and written to `issues.json` in Warnings NG's native format. Errors are `ERROR` and warnings `NORMAL`, the
+category is the line's source (`AssimpSourceImporter`, or `Editor` when it has none), the module is
+`<platform>-<config>`, and the line number is where it first came in `app.log`. A failure is an `ERROR` too. The
+Jenkinsfile records every `issues.json` as **Editor smoke test** (Warnings NG, no quality gate, so they never change
+the result). Every build keeps the smoke test's output, `app.log` (the Editor's output), `shot.png` (the frame) and
+`issues.json`, under `results/<platform>-<config>/smoke`. On the build machine the ten frames come
 4-8 s after the start, and the Editor exits within 2 s of `quit`. A heavier scene, or one whose objects change, needs
 `--expect` (and maybe `--timeout`) to match.
 
 Run it locally the same way, after a build (it puts `RZE/Config/imgui.ini` back afterwards):
 
 ```bash
-python3 .github/scripts/editor_smoke.py --config debug --out /tmp/smoke-out
+python3 .ci/scripts/editor_smoke.py --config debug --out /tmp/smoke-out
 ```
 
 It opens the Editor's window on your desktop. Options: `--scene`, `--expect` (the objects it must have), `--frames`,
@@ -214,5 +222,6 @@ It opens the Editor's window on your desktop. Options: `--scene`, `--expect` (th
 - `README.md`
 - `RZE/GenerateSolutions.bat`, `RZE/GenerateSolutions.sh`, `RZE/BuildGame.bat`, `RZE/BuildGame.sh`
 - `Utils/Src/Utils/Platform/Filepath.h/.cpp` (`EDirectoryContext`)
-- `.github/scripts/editor_smoke.py`, `.github/scripts/read_version.py`
+- `.ci/Jenkinsfile`, `.ci/windows.ps1`, `.ci/linux.sh`
+- `.ci/scripts/editor_smoke.py`, `.ci/scripts/read_version.py`
 - `.claude/skills/run-rze/`, `.claude/WindowsChecks.md`

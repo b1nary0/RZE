@@ -1,0 +1,128 @@
+// RZE on Windows and Linux (Fedora in WSL): generate, build, unit tests, the asset burn and the Editor smoke test, in
+// Debug, Development and Retail. The RZE job reads this file from the commit it builds ("Pipeline script from SCM",
+// script path .ci/Jenkinsfile). The job names the repository and the branch; this file polls it every minute.
+// Runs on the agent signed in to the desktop, one configuration at a time: each compile uses every core. The steps
+// are .ci/windows.ps1 and .ci/linux.sh.
+
+def CONFIGS = ['debug', 'development', 'retail']
+
+// The variables every step gets, on Windows and in WSL. WSL gets none of the Windows environment unless WSLENV names
+// it, so runStep lists these there too: add one here and both platforms have it
+def stepVariables() {
+    return [
+        // GenerateSolutions leaves the clone's git config (hooks, merge driver) alone on CI
+        'CI=true',
+    ]
+}
+
+// One step of .ci/windows.ps1 or .ci/linux.sh. It writes to the output path, relative to the workspace
+def runStep(String platform, String step, String config, String output = null) {
+    def results = "${env.WORKSPACE}/${output ?: "results/${platform}-${config}"}".replace('\\', '/')
+    def variables = stepVariables()
+    def names = []
+    for (variable in variables) {
+        names.add(variable.split('=')[0] + '/u')
+    }
+    variables.add("WSLENV=${env.WSLENV ? env.WSLENV + ':' : ''}${names.join(':')}")
+    withEnv(variables) {
+        if (platform == 'windows') {
+            bat label: "${step} ${config}", script: "@powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File src\\.ci\\windows.ps1 ${step} ${config} \"${results}\""
+        } else {
+            def script = '/mnt/c' + "${env.WORKSPACE}/src/.ci/linux.sh".replace('\\', '/').substring(2)
+            def linuxResults = '/mnt/c' + results.substring(2)
+            bat label: "${step} ${config}", script: "@wsl.exe -d FedoraLinux-45 -u builder -- bash \"${script}\" ${step} ${config} \"${linuxResults}\" ${env.RZE_COMMIT}"
+        }
+    }
+}
+
+// Every step of a configuration. A failure marks its stage and the build, and the other configurations still run.
+// Returns whether it all passed
+def runConfiguration(String platform, String config) {
+    def name = "${platform}-${config}"
+    def passed = false
+    catchError(buildResult: 'FAILURE', stageResult: 'FAILURE') {
+        dir("results/${name}/smoke") { writeFile file: '.keep', text: '' }
+        runStep(platform, 'build', config)
+        try {
+            runStep(platform, 'unittests', config)
+        } finally {
+            junit testResults: "results/${name}/unittests.xml"
+        }
+        runStep(platform, 'burn', config)
+        runStep(platform, 'smoke', config)
+        passed = true
+    }
+    return passed
+}
+
+// Builds and tests the configurations, then packages the ones that passed as one archive
+def runPlatform(String platform, String title, List configs, String extension) {
+    catchError(buildResult: 'FAILURE', stageResult: 'FAILURE') {
+        runStep(platform, 'generate', 'all')
+        def passed = []
+        for (config in configs) {
+            stage("${title} ${config}") {
+                if (runConfiguration(platform, config)) { passed.add(config) }
+            }
+        }
+        if (passed) {
+            stage("${title} package") {
+                def file = "packages/RZE-build${env.BUILD_NUMBER}-${env.RZE_COMMIT.substring(0, 8)}-${platform}.${extension}"
+                runStep(platform, 'package', passed.join(','), file)
+                archiveArtifacts artifacts: file
+            }
+        }
+    }
+}
+
+pipeline {
+    agent { label 'rze' }
+    options {
+        // The checkout goes in src/, beside results/ and packages/
+        skipDefaultCheckout()
+        disableConcurrentBuilds()
+        timestamps()
+        timeout(time: 2, unit: 'HOURS')
+        buildDiscarder(logRotator(numToKeepStr: '50', artifactNumToKeepStr: '10'))
+    }
+    triggers { pollSCM('* * * * *') }
+    environment { WSL_UTF8 = '1' }
+    stages {
+        stage('Checkout') {
+            steps {
+                dir('results') { deleteDir() }
+                dir('packages') { deleteDir() }
+                dir('src') {
+                    script {
+                        // The job's repository and branch, with the clone options here
+                        def scmVars = checkout([$class: 'GitSCM',
+                            branches: scm.branches,
+                            userRemoteConfigs: scm.userRemoteConfigs,
+                            // The first clone is about 1 GB
+                            extensions: [[$class: 'CloneOption', noTags: true, shallow: false, timeout: 60]]])
+                        env.RZE_COMMIT = scmVars.GIT_COMMIT
+                    }
+                }
+            }
+        }
+        stage('Windows') {
+            steps {
+                script { runPlatform('windows', 'Windows', CONFIGS, 'zip') }
+            }
+        }
+        stage('Linux') {
+            steps {
+                script { runPlatform('linux', 'Linux', CONFIGS, 'tar.gz') }
+            }
+        }
+    }
+    post {
+        always {
+            archiveArtifacts artifacts: 'results/**', excludes: '**/.keep', allowEmptyArchive: true
+            // What the Editor logged in each smoke test (issues.json, Warnings NG's native format). No quality gate:
+            // they're listed, but don't change the build's result
+            recordIssues(tool: issues(pattern: 'results/**/smoke/issues.json', id: 'editor-smoke', name: 'Editor smoke test'),
+                         enabledForFailure: true)
+        }
+    }
+}

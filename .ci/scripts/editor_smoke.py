@@ -2,13 +2,13 @@
 """Editor smoke test, for CI: starts EditorHarness on a scene, checks it loads and keeps rendering, takes a shot,
 closes it the way the close button does, and checks it exits cleanly.
 
-    python3 .github/scripts/editor_smoke.py --config debug --out smoke-out
+    python3 .ci/scripts/editor_smoke.py --config debug --out smoke-out
 
 Fails (exit code 1) if the harness doesn't get ready, the scene doesn't load or lacks an expected object, frames stop,
-the shot fails, or the Editor doesn't exit with code 0. Errors and warnings the Editor logs are listed, and annotated
-on GitHub, but don't fail it. Debug runs with -gfxliveobjects, and on Windows fails if any D3D11 object outlives
-shutdown, or the report doesn't come; app.log lists them. Writes the Editor's output (app.log) and the shot (shot.png)
-to --out.
+the shot fails, or the Editor doesn't exit with code 0. Errors and warnings the Editor logs are listed, and written to
+issues.json for Jenkins' Warnings NG, but don't fail it. Debug runs with -gfxliveobjects, and on Windows fails if any D3D11 object outlives
+shutdown, or the report doesn't come; app.log lists them. Writes the Editor's output (app.log), the shot (shot.png)
+and the issues (issues.json) to --out.
 
 Needs a display: on Linux CI, run it under xvfb-run with SDL_VIDEO_DRIVER=x11. RZE/Config/imgui.ini, which every
 Editor run rewrites, is put back afterwards, so running it locally keeps your layout. Standard library only."""
@@ -29,7 +29,9 @@ RZE_DIR = os.path.join(REPO_ROOT, "RZE")
 IMGUI_INI = os.path.join(RZE_DIR, "Config", "imgui.ini")
 # HarnessChannel::k_replyPrefix: the harness's answers, among the Editor's log lines on stdout
 REPLY_PREFIX = "RZEHARNESS "
-ON_GITHUB = os.environ.get("GITHUB_ACTIONS") == "true"
+# A logged line's level and, when it has one, its source: "[Warning] AssimpSourceImporter : ..."
+LOGGED_LINE = re.compile(r"^\[(Error|Warning)\] (?:(\w+) : )?")
+PLATFORM = "windows" if os.name == "nt" else "linux"
 # -gfxliveobjects' report: a line for each D3D11 object still alive at shutdown, each at its own address. They stay in
 # app.log; the count the report ends with ("N D3D11 objects outlived shutdown ...") is what gets listed.
 LIVE_OBJECT_LINE = re.compile(r"^\[Warning\] D3D11 \(\d+\): \s*Live ")
@@ -57,13 +59,6 @@ def log(message):
     print(message, flush=True)
 
 
-def annotate(level, message):
-    """A line in the job's summary on GitHub; just the message elsewhere."""
-    if ON_GITHUB:
-        # Workflow commands end at a newline, and % starts an escape
-        print("::%s::%s" % (level, message.replace("%", "%25").replace("\r", "").replace("\n", "%0A")), flush=True)
-
-
 class Harness:
     """EditorHarness, with its stdin and stdout: commands in, answers and log lines out."""
 
@@ -75,6 +70,9 @@ class Harness:
         self.app_log = open(app_log_path, "w", encoding="utf-8")
         self.errors = []
         self.warnings = []
+        # app.log's line number where each logged line first came
+        self.first_line = {}
+        self.line_count = 0
         # From -gfxliveobjects' report at shutdown; None until it comes
         self.live_objects = None
         self.ready = False
@@ -104,6 +102,8 @@ class Harness:
                 continue
             self.app_log.write(line + "\n")
             self.app_log.flush()
+            self.line_count += 1
+            self.first_line.setdefault(line, self.line_count)
             count = live_object_count(line)
             if count is not None:
                 self.live_objects = count
@@ -182,6 +182,30 @@ def distinct_with_counts(lines):
     return list(counts.items())
 
 
+def write_issues(path, config, harness, failure):
+    """issues.json in Warnings NG's native format: each distinct line the Editor logged, and the failure if any. Jenkins
+    records them; they don't change the build's result."""
+    module = "%s-%s" % (PLATFORM, config)
+    issues = []
+    if harness is not None:
+        for line, count in distinct_with_counts(harness.errors + harness.warnings):
+            match = LOGGED_LINE.match(line)
+            issues.append({
+                "fileName": "app.log",
+                "lineStart": harness.first_line.get(line, 0),
+                "severity": "ERROR" if match.group(1) == "Error" else "NORMAL",
+                "category": match.group(2) or "Editor",
+                "type": match.group(1),
+                "moduleName": module,
+                "message": line[match.end():] if count == 1 else "%s (x%d)" % (line[match.end():], count),
+            })
+    if failure is not None:
+        issues.append({"fileName": "app.log", "severity": "ERROR", "category": "Smoke test", "type": "Failure",
+                       "moduleName": module, "message": failure})
+    with open(path, "w", encoding="utf-8") as file:
+        json.dump({"issues": issues}, file, indent=1)
+
+
 def describe_exit(code):
     # A negative code is the signal that ended it (POSIX); Windows gives an NTSTATUS such as 0xC0000005
     if code < 0:
@@ -258,7 +282,7 @@ def main():
     parser.add_argument("--frames", type=int, default=10, help="frames to wait for after loading, before the shot")
     parser.add_argument("--timeout", type=int, default=120, help="seconds for each of ready, loading and frames")
     parser.add_argument("--exit-timeout", type=int, default=120, help="seconds for the Editor to exit after quit")
-    parser.add_argument("--out", default="smoke-out", help="folder for app.log and shot.png")
+    parser.add_argument("--out", default="smoke-out", help="folder for app.log, shot.png and issues.json")
     args = parser.parse_args()
     args.expect = [name for name in args.expect.split(",") if name]
     os.makedirs(args.out, exist_ok=True)
@@ -290,15 +314,13 @@ def main():
 
     if harness is not None:
         log("logged %d errors, %d warnings" % (len(harness.errors), len(harness.warnings)))
-        # Each distinct line once, with how often it came: a driver can repeat one every frame. As warnings on GitHub,
-        # errors too: they're reported, but don't fail the job
+        # Each distinct line once, with how often it came: a driver can repeat one every frame. They're reported, but
+        # don't fail the job
         for line, count in distinct_with_counts(harness.errors + harness.warnings):
-            text = line if count == 1 else "%s (x%d)" % (line, count)
-            log("  " + text)
-            annotate("warning", "Editor (%s) logged: %s" % (args.config, text))
+            log("  " + (line if count == 1 else "%s (x%d)" % (line, count)))
+    write_issues(os.path.join(args.out, "issues.json"), args.config, harness, failure)
 
     if failure is not None:
-        annotate("error", "Editor smoke test (%s): %s" % (args.config, failure))
         log("FAIL: " + failure)
         return 1
     log("PASS")
