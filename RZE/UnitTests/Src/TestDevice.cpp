@@ -11,14 +11,14 @@
 #include <Rendering/ImGui/ImGuiRenderer.h>
 
 #include <Utils/Memory/MemoryUtils.h>
+#include <Utils/Platform/Process.h>
 
 #include <Windowing/SDLVideo.h>
 #include <Windowing/Window.h>
 
 #include <imgui/imgui.h>
 
-#include <cstdlib>
-#include <cstring>
+#include <string>
 
 namespace
 {
@@ -44,8 +44,8 @@ namespace TestDevice
 			return true;
 		}
 
-		const char* const requirement = std::getenv("RZE_TEST_DEVICE");
-		if (requirement != nullptr && std::strcmp(requirement, "required") == 0)
+		std::string requirement;
+		if (Process::FindEnvironmentVariable("RZE_TEST_DEVICE", requirement) && requirement == "required")
 		{
 			FAIL_CHECK("No display for a graphics device, and RZE_TEST_DEVICE=required");
 			return false;

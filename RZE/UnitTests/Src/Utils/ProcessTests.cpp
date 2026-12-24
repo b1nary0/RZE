@@ -159,3 +159,15 @@ TEST_CASE("Process::RunScript passes on its stdout and stderr lines and keeps th
 	REQUIRE(Process::RunScript(script.GetAbsolutePath(), sink, Process::StopQuery([&lines]() { return lines.size() == 1; }), exitCode));
 	CHECK(BracketLines(lines) == "[one]");
 }
+
+TEST_CASE("FindEnvironmentVariable reads a variable that's set, and leaves the value alone for one that isn't")
+{
+	// PATH is set on every machine that runs the tests
+	std::string path;
+	CHECK(Process::FindEnvironmentVariable("PATH", path));
+	CHECK_FALSE(path.empty());
+
+	std::string value = "unchanged";
+	CHECK_FALSE(Process::FindEnvironmentVariable("RZE_TEST_NO_SUCH_VARIABLE_1F3A", value));
+	CHECK(value == "unchanged");
+}

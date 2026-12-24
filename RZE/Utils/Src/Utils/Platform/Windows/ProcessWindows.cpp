@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdlib>
 #include <cwchar>
 
 #include <process.h>
@@ -98,6 +99,21 @@ namespace Process
 				return std::string(buffer);
 			}();
 		return s_executablePath;
+	}
+
+	bool FindEnvironmentVariable(const std::string& name, std::string& outValue)
+	{
+		// Not getenv, which MSVC deprecates (C4996): _dupenv_s copies the value, so it stays valid if the environment
+		// changes
+		char* value = nullptr;
+		size_t length = 0;
+		if (_dupenv_s(&value, &length, name.c_str()) != 0 || value == nullptr)
+		{
+			return false;
+		}
+		outValue = value;
+		free(value);
+		return true;
 	}
 
 	// Not _popen: the editor has no console, so cmd would open a console window that takes focus.

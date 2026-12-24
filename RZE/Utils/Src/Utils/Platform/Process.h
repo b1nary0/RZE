@@ -15,6 +15,10 @@ namespace Process
 	// The running executable's full path (found once, then kept)
 	const std::string& GetExecutablePath();
 
+	// Sets outValue to the environment variable's value and returns true, or returns false, leaving outValue as it was,
+	// if it isn't set. Not named GetEnvironmentVariable, which Windows.h defines as a macro.
+	bool FindEnvironmentVariable(const std::string& name, std::string& outValue);
+
 	using OutputLineSink = Functor<void, const std::string&>;
 	using StopQuery = Functor<bool>;
 

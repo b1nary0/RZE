@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cerrno>
 #include <csignal>
+#include <cstdlib>
 #include <filesystem>
 
 #include <fcntl.h>
@@ -22,6 +23,17 @@ namespace Process
 				return std::filesystem::read_symlink("/proc/self/exe", error).string();
 			}();
 		return s_executablePath;
+	}
+
+	bool FindEnvironmentVariable(const std::string& name, std::string& outValue)
+	{
+		const char* const value = std::getenv(name.c_str());
+		if (value == nullptr)
+		{
+			return false;
+		}
+		outValue = value;
+		return true;
 	}
 
 	bool RunScript(const std::string& scriptAbsolutePath, const OutputLineSink& onOutputLine, const StopQuery& shouldStop, int& outExitCode)
