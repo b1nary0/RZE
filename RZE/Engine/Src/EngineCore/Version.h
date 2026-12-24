@@ -23,8 +23,8 @@ namespace Version
 	// "v0.9.0"
 	std::string ToDisplayString(const Number& number);
 
-	// Reads a version from the text of a Version.cpp, e.g. another checkout's or another branch's, by the rule CI uses
-	// (.ci/scripts/read_version.py): one line "constexpr int k_<part> = <number>;" for each part. False, with
+	// Reads a version from the text of a Version.cpp, e.g. another checkout's or another branch's, by the rule
+	// Tools/version.py uses (CI, each landing): one line "constexpr int k_<part> = <number>;" for each part. False, with
 	// outNumber left as it was, if a part's line is missing or there twice.
 	bool ParseSource(const std::string& versionSourceText, Number& outNumber);
 

@@ -69,7 +69,7 @@ def runPlatform(String platform, String title, List configs, String extension) {
         }
         if (passed) {
             stage("${title} package") {
-                def file = "packages/RZE-build${env.BUILD_NUMBER}-${env.RZE_COMMIT.substring(0, 8)}-${platform}.${extension}"
+                def file = "packages/RZE-v${env.RZE_VERSION}-build${env.BUILD_NUMBER}-${env.RZE_COMMIT.substring(0, 8)}-${platform}.${extension}"
                 runStep(platform, 'package', passed.join(','), file)
                 archiveArtifacts artifacts: file
             }
@@ -104,6 +104,12 @@ pipeline {
                             extensions: [[$class: 'CloneOption', noTags: true, shallow: false, timeout: 60]]])
                         env.RZE_COMMIT = scmVars.GIT_COMMIT
                     }
+                }
+                script {
+                    // The version this commit publishes (each landing sets it in Version.cpp). Fails the build here,
+                    // before anything compiles, if Version.cpp can't be read. Linux builds the same commit
+                    env.RZE_VERSION = bat(label: 'version', returnStdout: true, script: '@python src\\Tools\\version.py read').trim()
+                    currentBuild.displayName = "#${env.BUILD_NUMBER} v${env.RZE_VERSION}"
                 }
             }
         }

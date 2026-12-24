@@ -173,14 +173,21 @@ the branch and the script path. The steps are `.ci/windows.ps1` and `.ci/linux.s
 | Smoke test display | The agent's desktop, on the GPU | `xvfb-run` with `SDL_VIDEO_DRIVER=x11` (1600x900 client). OpenGL 4.6 core from Mesa's D3D12 driver, on the same GPU through WSL |
 | Archive | `.zip` without `.lib`/`.exp`/`.map`/`.log`. The `.pdb` files stay in, to debug a crash of that exact build | `.tar.gz` without `.a`/`.log`. The debug information is in the programs |
 
-Each platform's configurations that passed go into one archive, `RZE-build<build number>-<commit>-<platform>`, with
-the first 8 characters of the commit hash: `RZE/_build/<config>` for each, `RZE/Assets`, `Config`, `ProjectData` and
-`logo.png`. The executables read their data from the source tree, so the archive keeps that layout, `logo.png` included
-(the splash image and the title bar's logo; the title bar draws the version only after it). It has no `Engine/Src`, so
-the title bar shows no [version status icon](../07-Editor/Editor-Overview.md#the-version-status-icon) there. The
-archive's name has no version yet. `.ci/scripts/read_version.py` reads it from
-`RZE/Engine/Src/EngineCore/Version.cpp`, by the rule the editor uses (`Version::ParseSource`), but the job doesn't run
-it. Every build also keeps each configuration's results, `results/<platform>-<config>`: `unittests.xml` and the smoke
+Each platform's configurations that passed go into one archive, `RZE-v<version>-build<build number>-<commit>-<platform>`
+(e.g. `RZE-v0.10.2-build10-ced5ffc7-windows.zip`), with the first 8 characters of the commit hash:
+`RZE/_build/<config>` for each, `RZE/Assets`, `Config`, `ProjectData` and `logo.png`. The executables read their data
+from the source tree, so the archive keeps that layout, `logo.png` included (the splash image and the title bar's logo;
+the title bar draws the version only after it). It has no `Engine/Src`, so the title bar shows no
+[version status icon](../07-Editor/Editor-Overview.md#the-version-status-icon) there.
+
+**Version:** right after the checkout, the Jenkinsfile runs `Tools/version.py read`, which reads the version from
+`RZE/Engine/Src/EngineCore/Version.cpp` by the rule the editor uses (`Version::ParseSource`). It fails the build there,
+before anything compiles, if a part is missing or appears twice. The build is named `#<build number> v<version>` in the
+job's history, and both packages carry the version. Jenkins builds only pushed commits, and a pushed commit's
+`Version.cpp` holds the version that push published (each landing sets it, the pre-push hook checks it), so the name
+is the published version. Pushes with no bump share a version: the build number and the commit tell their builds apart.
+
+Every build also keeps each configuration's results, `results/<platform>-<config>`: `unittests.xml` and the smoke
 test's output.
 
 ### Editor smoke test
@@ -224,5 +231,5 @@ It opens the Editor's window on your desktop. Options: `--scene`, `--expect` (th
 - `RZE/GenerateSolutions.bat`, `RZE/GenerateSolutions.sh`, `RZE/BuildGame.bat`, `RZE/BuildGame.sh`
 - `Utils/Src/Utils/Platform/Filepath.h/.cpp` (`EDirectoryContext`)
 - `.ci/Jenkinsfile`, `.ci/windows.ps1`, `.ci/linux.sh`
-- `.ci/scripts/editor_smoke.py`, `.ci/scripts/read_version.py`
+- `.ci/scripts/editor_smoke.py`, `Tools/version.py`
 - `.claude/skills/run-rze/`, `.claude/WindowsChecks.md`
