@@ -12,6 +12,8 @@ def stepVariables() {
     return [
         // GenerateSolutions leaves the clone's git config (hooks, merge driver) alone on CI
         'CI=true',
+        // The "Real device" unit tests fail, rather than skip, when they can't make a device
+        'RZE_TEST_DEVICE=required',
     ]
 }
 

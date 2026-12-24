@@ -155,8 +155,9 @@ the branch and the script path. The steps are `.ci/windows.ps1` and `.ci/linux.s
 - **Machine:** one Windows agent (label `rze`), running in the signed-in desktop session. The Linux steps run in WSL,
   in the `FedoraLinux-45` distribution as the user `builder`, with a clone of their own checked out at the same
   commit. WSL gets none of the Windows environment unless `WSLENV` names it: the variables every step gets are one
-  list in the Jenkinsfile (`stepVariables`), which `runStep` also puts in `WSLENV`. Today that's `CI=true`, which
-  tells `GenerateSolutions` to leave the clone's git config alone.
+  list in the Jenkinsfile (`stepVariables`), which `runStep` also puts in `WSLENV`: `CI=true`, which tells
+  `GenerateSolutions` to leave the clone's git config alone, and `RZE_TEST_DEVICE=required`, so the "Real device"
+  unit tests fail rather than skip without a device.
 - **Order:** Windows, then Linux. Each platform starts from a clean tree (`git clean -ffdx`) and generates once, then
   runs `debug`, `development` and `retail` one after another, since each compile uses every core.
 - **Per configuration:** build, `UnitTests` (its JUnit results are recorded on the build), `SourceAssetBurner`, then
@@ -168,7 +169,7 @@ the branch and the script path. The steps are `.ci/windows.ps1` and `.ci/linux.s
 |---|---|---|
 | Generate | `GenerateSolutions.bat` | `GenerateSolutions.sh` |
 | Build | `MSBuild.exe RZE/RZE.sln /m /nodeReuse:false /p:Configuration=<config> /p:Platform=x64`, from the newest Visual Studio (`vswhere`) | `make -C RZE config=<config> -j$(nproc)` |
-| Then | `UnitTests.exe`, `SourceAssetBurner.exe`, the smoke test | `UnitTests`, `SourceAssetBurner`, the smoke test |
+| Then | `UnitTests.exe`, `SourceAssetBurner.exe`, the smoke test | `UnitTests` and the smoke test under `xvfb-run` (below), `SourceAssetBurner` |
 | Smoke test display | The agent's desktop, on the GPU | `xvfb-run` with `SDL_VIDEO_DRIVER=x11` (1600x900 client). OpenGL 4.6 core from Mesa's D3D12 driver, on the same GPU through WSL |
 | Archive | `.zip` without `.lib`/`.exp`/`.map`/`.log`. The `.pdb` files stay in, to debug a crash of that exact build | `.tar.gz` without `.a`/`.log`. The debug information is in the programs |
 
