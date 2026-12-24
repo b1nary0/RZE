@@ -36,7 +36,7 @@ namespace Threading
 
 		for (U32 i = 0; i < m_workerCount; ++i)
 		{
-			m_workerThreads[i].Start(*this, i);
+			m_workerThreads[i].Start(*this);
 		}
 	}
 

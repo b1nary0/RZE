@@ -2,8 +2,6 @@
 
 #include <EngineCore/Threading/Threading.h>
 
-#include <Utils/PrimitiveDefs.h>
-
 namespace Threading
 {
 	class JobScheduler;
@@ -18,7 +16,7 @@ namespace Threading
 		WorkerThread& operator=(const WorkerThread&) = delete;
 
 	public:
-		void Start(JobScheduler& scheduler, U32 workerIndex);
+		void Start(JobScheduler& scheduler);
 		void Join();
 
 		bool IsRunning() const;
@@ -28,6 +26,5 @@ namespace Threading
 
 	private:
 		std::thread m_thread;
-		U32 m_workerIndex = 0;
 	};
 }

@@ -6,11 +6,10 @@
 
 namespace Threading
 {
-	void WorkerThread::Start(JobScheduler& scheduler, U32 workerIndex)
+	void WorkerThread::Start(JobScheduler& scheduler)
 	{
 		AssertExpr(!m_thread.joinable());
 
-		m_workerIndex = workerIndex;
 		m_thread = std::thread([this, &scheduler]() { ThreadMain(scheduler); });
 	}
 
