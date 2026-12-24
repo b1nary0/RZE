@@ -26,8 +26,7 @@ flowchart TD
     C --> E["Run the Editor or the Game<br/>(both read Assets/, Config/ and ProjectData/<br/>from the source tree)"]
 ```
 
-CI runs exactly this sequence on both platforms (`.github/workflows/Windows.yml` and `Linux.yml`, below). If these
-docs and the CI files ever disagree, trust the CI files.
+CI runs exactly this sequence on both platforms, then a smoke test of the Editor ([CI](#ci), below).
 
 ## Step by step
 
@@ -143,38 +142,38 @@ and `.claude/WindowsChecks.md` says how to run them. See
 
 ## CI
 
-Both run on pushes to any branch, on pull requests to `master` and `Sandbox`, and on demand, over `debug`,
-`development` and `retail`. Pushes and pull requests that only change `Docs/`, Markdown files or `.claude/` don't
-start them. GitHub reads a workflow from the commit that was pushed, so an older branch runs whatever workflow files it
-has.
+CI is the Jenkins job `RZE` on the build machine. Its pipeline is defined in the job itself, not in the repository.
 
-- **Matrix:** each configuration is its own job, and one failing doesn't cancel the others (`fail-fast: false`).
-- **Superseded runs:** a newer push to the same branch or pull request cancels the run before it.
-- **Time limit:** a hung job stops after 30 minutes on Linux, 60 on Windows.
-- **Version:** right after the checkout, `.github/scripts/read_version.py` reads RZE's version from
-  `RZE/Engine/Src/EngineCore/Version.cpp` and sets `RZE_VERSION` for the artifact names. It fails the job if a part is
-  missing or appears twice. The editor reads the same three lines by the same rule (`Version::ParseSource`) to compare
-  this build with the upstream's for the title bar's [version status icon](../07-Editor/Editor-Overview.md#the-version-status-icon).
-- **Failures:** a failing unit test fails the job, and so does a source the burner can't import (it exits with 1), or
-  an Editor that fails the smoke test (below).
+- **Trigger:** it polls `look-what-claude-can-do` on the GitHub remote every minute and builds a new commit when it
+  sees one, so it builds only what was pushed, and only that branch. Pull requests and other branches aren't built,
+  and a push that only changes docs builds too. One build runs at a time; pushes made during a build are built after it.
+- **Machine:** one Windows agent (label `rze`), running in the signed-in desktop session. The Linux steps run in WSL,
+  in the `FedoraLinux-45` distribution as the user `builder`, with a clone of their own checked out at the same
+  commit. WSL gets none of the Windows environment unless `WSLENV` names it.
+- **Order:** Windows, then Linux. Each platform starts from a clean tree (`git clean -ffdx`) and generates once, then
+  runs `debug`, `development` and `retail` one after another, since each compile uses every core.
+- **Per configuration:** build, `UnitTests` (its JUnit results are recorded on the build), `SourceAssetBurner`, then
+  the smoke test (below). A failing step fails its stage and the build, and the other configurations still run.
+- **Time:** a time limit of 2 hours. A build of both platforms takes about 6 minutes.
+- **Kept:** the last 50 builds, and the archives of the last 10.
 
-| | `Windows.yml` | `Linux.yml` |
+| | Windows | Linux |
 |---|---|---|
-| Runner | `windows-2025-vs2026`: VS 2026 (v145) and the Windows SDK 10.0.26100 that `RZE.sharpmake.cs` targets. Named explicitly, so a move of `windows-latest` can't change the toolchain | `ubuntu-latest`, in a `fedora:44` container (Ubuntu has no SDL3 packages) |
-| Setup | MSBuild, .NET 8 (pinned, as images drop SDKs after their end of support) | `dnf install` of the Linux prerequisites above, with `dotnet-sdk-8.0`, which Fedora 44 still packages |
 | Generate | `GenerateSolutions.bat` | `GenerateSolutions.sh` |
-| Build | `msbuild -m RZE/RZE.sln /p:Configuration=<config> /p:Platform=x64` | `make config=<config> -j$(nproc)` in `RZE/` |
+| Build | `MSBuild.exe RZE/RZE.sln /m /nodeReuse:false /p:Configuration=<config> /p:Platform=x64`, from the newest Visual Studio (`vswhere`) | `make -C RZE config=<config> -j$(nproc)` |
 | Then | `UnitTests.exe`, `SourceAssetBurner.exe`, the smoke test | `UnitTests`, `SourceAssetBurner`, the smoke test |
-| Smoke test display | The runner's desktop (1024x720 client). No GPU: DX11 runs on the Microsoft Basic Render Driver (WARP) | `xvfb-run` with `SDL_VIDEO_DRIVER=x11` (1600x900 client), OpenGL 4.6 core from Mesa's llvmpipe |
-| Archive | `RZE/_build/<config>` without `.lib`/`.pdb`/`.exp`/`.log`, with `RZE/Assets`, `Config`, `ProjectData` and `logo.png` | the same, without `.a`/`.log` |
+| Smoke test display | The agent's desktop, on the GPU | `xvfb-run` with `SDL_VIDEO_DRIVER=x11` (1600x900 client). OpenGL 4.6 core from Mesa's D3D12 driver, on the same GPU through WSL |
+| Archive | `.zip` without `.lib`/`.exp`/`.map`/`.log`. The `.pdb` files stay in, to debug a crash of that exact build | `.tar.gz` without `.a`/`.log`. The debug information is in the programs |
 
-Only runs on `master` and `look-what-claude-can-do` upload an archive, one per configuration (about 350-400 MB each,
-mostly `RZE/Assets`), kept for 14 days. The executables read their data from the source tree, so the archive keeps
-that layout, `logo.png` included (the splash image and the title bar's logo; the title bar draws the version only
-after it). It has no `Engine/Src`, so the title bar shows no
-[version status icon](../07-Editor/Editor-Overview.md#the-version-status-icon) there. Archives are named
-`RZE v<version> (run <n>) - <OS> - <config>` and smoke-test artifacts `Editor smoke test v<version> (run <n>) - <OS> - <config>`:
-the run number tells apart the many runs of one version.
+Each platform's configurations that passed go into one archive, `RZE-build<build number>-<commit>-<platform>`, with
+the first 8 characters of the commit hash: `RZE/_build/<config>` for each, `RZE/Assets`, `Config`, `ProjectData` and
+`logo.png`. The executables read their data from the source tree, so the archive keeps that layout, `logo.png` included
+(the splash image and the title bar's logo; the title bar draws the version only after it). It has no `Engine/Src`, so
+the title bar shows no [version status icon](../07-Editor/Editor-Overview.md#the-version-status-icon) there. The
+archive's name has no version yet. `.github/scripts/read_version.py` reads it from
+`RZE/Engine/Src/EngineCore/Version.cpp`, by the rule the editor uses (`Version::ParseSource`), but the job doesn't run
+it. Every build also keeps each configuration's results, `results/<platform>-<config>`: `unittests.xml` and the smoke
+test's output.
 
 ### Editor smoke test
 
@@ -192,11 +191,11 @@ on `Sponza.scene` and talks to it over its JSON protocol. It fails the job if:
   and the run logs `no D3D11 objects outlived shutdown` when it passes. The report's line for each object is left out
   of the warnings below. On Linux the flag only logs that OpenGL has no such report.
 
-Errors and warnings the Editor logs don't fail it: each distinct line is listed once with its count, and annotated on
-the run. Every run uploads `smoke-out` (`app.log`, the Editor's output, and `shot.png`, the frame) as an artifact, kept
-for 14 days. On Linux a run takes about 60 s per configuration: software rendering draws Sponza at a frame every 2-3 s,
-which is enough for a few frames, and the Editor takes about 20 s to shut down. A heavier scene, or one whose objects
-change, needs `--expect` (and maybe `--timeout`) to match.
+Errors and warnings the Editor logs don't fail it: each distinct line is listed once with its count in the build's
+log (annotations on the run only when `GITHUB_ACTIONS` is set). Every build keeps its output, `app.log` (the Editor's
+output) and `shot.png` (the frame), under `results/<platform>-<config>/smoke`. On the build machine the ten frames come
+4-8 s after the start, and the Editor exits within 2 s of `quit`. A heavier scene, or one whose objects change, needs
+`--expect` (and maybe `--timeout`) to match.
 
 Run it locally the same way, after a build (it puts `RZE/Config/imgui.ini` back afterwards):
 
@@ -212,5 +211,5 @@ It opens the Editor's window on your desktop. Options: `--scene`, `--expect` (th
 - `README.md`
 - `RZE/GenerateSolutions.bat`, `RZE/GenerateSolutions.sh`, `RZE/BuildGame.bat`, `RZE/BuildGame.sh`
 - `Utils/Src/Utils/Platform/Filepath.h/.cpp` (`EDirectoryContext`)
-- `.github/workflows/Windows.yml`, `.github/workflows/Linux.yml`, `.github/scripts/editor_smoke.py`
+- `.github/scripts/editor_smoke.py`, `.github/scripts/read_version.py`
 - `.claude/skills/run-rze/`, `.claude/WindowsChecks.md`

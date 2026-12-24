@@ -31,7 +31,7 @@ The offline and runtime halves share only the binary format, not code paths. Loa
 ```
 
 It exits with 1 if any source fails to import (including an asset it couldn't write), or if the one file given isn't
-there, so a build step (CI's Burn Assets) fails with it. A model Assimp can't load logs Assimp's reason
+there, so a build step (CI's burn step) fails with it. A model Assimp can't load logs Assimp's reason
 (`Failed to load model from [path]: <reason>`, or `the scene is incomplete` when Assimp flags it so). A full burn
 ends with a summary line: `imported N sources`, or `N of M sources failed to import`. Retail builds compile logging out, so there it prints nothing, but the exit code is the same.
 

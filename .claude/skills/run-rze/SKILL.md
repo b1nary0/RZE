@@ -161,7 +161,7 @@ The solution builds `UnitTests.exe` (doctest). Run it after any Editor or Engine
 & .\RZE\_build\development\UnitTests.exe    # exit code 0 = all passed; -tc="Undo*" runs matching test cases
 ```
 
-It covers the undo history, parking, copy snapshots, selection, interaction tracking and the property registry, with no running engine. CI (`.github/workflows/Windows.yml`) runs it in Debug and Development after the build. Anything that needs a window or the renderer (selection restore, the main camera, rendering) still means building, then driving the editor as above.
+It covers the undo history, parking, copy snapshots, selection, interaction tracking and the property registry, with no running engine. CI (the Jenkins job `RZE`) runs it in every configuration after the build, on Windows and Linux. Anything that needs a window or the renderer (selection restore, the main camera, rendering) still means building, then driving the editor as above.
 
 ## Gotchas
 

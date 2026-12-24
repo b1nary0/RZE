@@ -157,7 +157,7 @@ Clean Debug build on Linux, compile time in total over all files (`clang -ftime-
 | PCHs for EditorLib, UnitTests, EditorHarness | 63 s | 53 s | 44 s | 209 s |
 
 On 32 cores the wall clock hardly changes (about 17 s), because the projects build one after another, each waiting
-for the libraries before it to link. With fewer cores, such as CI's 4, the compile time is what the wall clock pays.
+for the libraries before it to link. With fewer cores, such as 4, the compile time is what the wall clock pays.
 
 **The cost is in what an edit rebuilds.** A header in `UtilsPCH.h` rebuilds every project that has a PCH: touching
 `Matrix4x4.h` rebuilds 293 objects in 12.1 s, against 132 objects in 8.6 s with no shared PCH. Editing the editor is

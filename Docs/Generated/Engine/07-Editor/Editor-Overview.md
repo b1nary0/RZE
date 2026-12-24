@@ -143,7 +143,7 @@ place that knows the source is git, so a later source only replaces that file:
 
 - `for-each-ref` finds the checked-out branch and its upstream, `ls-remote` gets the upstream's commit, a fetch by hash
   gets it if it isn't here (`--no-write-fetch-head --refmap=`), and `show` reads its `Version.cpp`.
-  `Version::ParseSource` reads the numbers by CI's rule.
+  `Version::ParseSource` reads the numbers by the rule `.github/scripts/read_version.py` uses.
 - Nothing is written to the repository: no refs and no `FETCH_HEAD`, so a git tool's ahead/behind doesn't change.
 - Every call runs through `Process::Run` with a 15 s timeout and nothing that could prompt: no terminal, the askpass
   variables and `core.askPass` emptied, `GCM_INTERACTIVE=never`. Closing the editor stops a running call at once.

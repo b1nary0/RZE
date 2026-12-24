@@ -5,9 +5,9 @@ driving the editor are covered by the `run-rze` skill (`.claude/skills/run-rze/`
 
 ## Both platforms must build
 
-- Every change must keep **Windows and Linux** building and their unit tests passing. CI runs both
-  (`.github/workflows/Windows.yml`, `Linux.yml`). If you can only build one platform on the machine you're on, say so
-  and name what the other needs checked.
+- Every change must keep **Windows and Linux** building and their unit tests passing. CI (the Jenkins job `RZE` on
+  the build machine) builds and tests both, but only pushed commits on `look-what-claude-can-do`. If you can only build
+  one platform on the machine you're on, say so and name what the other needs checked.
 - Warnings are errors on both: MSVC, and clang with `-Wall -Werror` on Linux.
 - Asserts (`AssertExpr`, `AssertMsg`, ...) run in Debug and Development and compile to nothing in Retail
   (`RZE_ASSERTS_ENABLED`, `Utils/DebugUtils/DebugConfig.h`), so a variable only an assert reads is unused in Retail,

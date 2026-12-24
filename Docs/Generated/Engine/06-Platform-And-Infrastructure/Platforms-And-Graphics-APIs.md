@@ -83,8 +83,8 @@ above it changing. In brief (details in
 ## Rules that keep both platforms working
 
 From the repo's `CLAUDE.md`, where they're kept up to date:
-- **Every change keeps both platforms building and their tests passing.** CI builds and tests both
-  (`.github/workflows/Windows.yml`, `Linux.yml`). Warnings are errors on both: MSVC's `/W3 /WX`, and clang's
+- **Every change keeps both platforms building and their tests passing.** CI (the Jenkins job `RZE`)
+  builds and tests both. Warnings are errors on both: MSVC's `/W3 /WX`, and clang's
   `-Wall -Werror`.
 - **A variable only an assert reads** is unused in Retail, where asserts are empty, and clang rejects that. Put the
   whole check in the assert (e.g. `std::all_of` with a lambda). Don't mark a range-for variable `[[maybe_unused]]`:
@@ -115,7 +115,7 @@ The pieces a third platform (e.g. macOS) needs, in roughly the order a build wou
 5. **A graphics API**, if it has none of the two: a backend under its own token folder implementing `IGFXDevice` and
    the resource interfaces, its `IImGuiRenderer`, and a branch in `GFXDeviceFactory`. A Vulkan backend would reuse
    the SPIR-V the OpenGL backend already makes.
-6. **EditorHarness's `HarnessStdin`**, and a CI workflow.
+6. **EditorHarness's `HarnessStdin`**, and the platform's stages in the CI job.
 
 ## Key files
 
