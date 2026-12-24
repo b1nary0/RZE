@@ -267,6 +267,7 @@ It publishes `SceneReflectionData`: the lit probes' boxes (`GraphicsLayouts::Ref
 - Draws into the view's HDR scene target (`RGBA16_FLOAT`, alpha 0 marks the background) over the prepass's depth, which it doesn't clear: opaque and cutout draws test `EDepthState::ReadOnlyLessEqual` (pass on equal, no writes), blended ones `ReadOnly`.
 - **Frustum culling** at two levels: whole objects first, then each submesh, using the world-space bounds every `RenderObject` keeps (`Frustum`, in `Utils/Math/Frustum.h`).
 - Per-view constants are bound once; per object only the world matrix changes. Pixel shaders are only re-bound when the next submesh uses a different one. Every texture the next frame writes is unbound after the pass.
+- Holds the three material pixel shaders from startup, so changing scenes doesn't compile them again ([Materials-Meshes-Shaders.md](Materials-Meshes-Shaders.md)).
 
 | Register | What | From |
 |---|---|---|

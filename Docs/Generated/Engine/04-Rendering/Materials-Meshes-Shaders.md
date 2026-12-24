@@ -137,6 +137,8 @@ flowchart TD
 
 A normal map is only applied by `Pixel_NewRenderer` (`EShader::NormalMapped`), so any material with one gets it; it reads the diffuse and specular maps only if they're set (`HasDiffuseMap`, `HasSpecularMap`). That covers PBR exports that come with normal maps but roughness/metallic instead of specular maps. Opacity and height maps work with any of the three, through the flags above. The loaded shader and textures are **resolved when they're set** (`GetPixelShader()`, `GetTextureResource(slot)`), so drawing never looks a resource up by path.
 
+**The three shaders stay loaded.** `ForwardRenderStage` loads them at startup (`MaterialInstance::LoadShaders`) and holds them. Without that, each would be unloaded with the last material using it and compiled again for the next scene or thumbnail, which takes the render thread about 35 ms on OpenGL. So an edit to one shows up at the next launch, not when another scene loads.
+
 The same opacity mask is honoured in three passes: the forward pass, the shadow caster (cut-out shadows) and the pick pass (clicks go through cut-out pixels). Blended materials are drawn after everything opaque, sorted, and cast no shadow ([Render-Stages.md](Render-Stages.md)).
 
 ## Swapping a mesh at runtime

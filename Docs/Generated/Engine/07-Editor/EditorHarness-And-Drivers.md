@@ -166,7 +166,8 @@ holds the Editor's process and, in OS mode, the input devices; every other comma
   the virtual keyboard's keys held around the buttons.
 - **Also:** `log` (the app's output, or the newest `RZELOG`), `clip` (the clipboard), `windows` and `close-window`
   (windows opened since `launch`, like the Game or a file manager), `optick` (a capture over Optick's network
-  protocol, [ThirdParty-And-Externals.md](../09-BuildSystem/ThirdParty-And-Externals.md)), and `launch --renderdoc`
+  protocol, [ThirdParty-And-Externals.md](../09-BuildSystem/ThirdParty-And-Externals.md); `--worst` lists the longest
+  frames, and `--thread` reports on a thread other than the main one), and `launch --renderdoc`
   with `renderdoc-capture` ([known issue 37](../10-KnownIssues/Architectural-Notes-And-TODOs.md#37-renderdoc-cant-capture-the-linux-build-as-it-runs-normally)).
 - **The session is cleaned up.** The app runs in a process group of its own, so `close` and `quit` also end a Game it
   launched, or `renderdoccmd` around it.
