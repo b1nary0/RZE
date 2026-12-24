@@ -318,6 +318,22 @@ How it works, and what to know:
   three, so its coordinates are exact (below). On the desktop the Editor uses your `RZE/Config/imgui.ini`, which you
   rearrange, so take positions from a fresh `shot` there.
 
+### Profiling
+
+- **Per scope:** `driver.py optick` (the table above). Try it before any capture made from code.
+- **Per function:** `perf`, attached to the running Editor. `pgrep -f _build/development/EditorHarness` gives the PID,
+  and `-t <pid>` records only the main thread:
+  - `perf record -e task-clock -t <pid> -o <file> python3 -c "import time; time.sleep(10)"`
+  - `perf report -i <file> --no-children --sort symbol --stdio`
+  - Call stacks (`-g`) need `/proc/sys/kernel/perf_event_paranoid` at 1 or lower. Fedora's default is 2, which allows
+    flat profiles only. Ask the user to lower it with `sysctl`; it resets at reboot.
+- **A few % slower in code the change didn't touch** can be code layout: the same instructions at other addresses.
+  Build both sides from clean with `CPPFLAGS=-falign-functions=64 make config=development` and compare again. If the gap
+  goes, it was layout.
+- **An Optick capture from code** (a temporary hook in `RZE_Engine::Run`) goes before `OPTICK_FRAME("Main")`, and passes
+  `force = false` to `StartCapture`, `StopCapture` and `SaveCapture`. Stop and save on separate frames: Optick keeps one
+  pending state, so a save in the same frame replaces the stop.
+
 ### Layout reference (nested sessions)
 
 `launch --nested` always gives a 2560x1440 client on one virtual output. It also runs with a layout of its own,

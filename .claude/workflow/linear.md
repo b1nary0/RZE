@@ -69,7 +69,8 @@ The rules in CLAUDE.md ("Working together") apply; in Linear terms:
 4. **Verify:** the `verify` skill, with `.claude/workflow/verify.md`.
 5. **Report:** set it **In Review**. Add `**Result (date, uncommitted):**` before the Notes: what was done, changes from
    the Decisions, and the results. Give the commit subject and description, ask the user to call the version bump
-   and whether to skip the CI build (both below), put the calls above the Co-Authored-By line, and wait.
+   and whether to skip the CI build (both below), put the calls above the Co-Authored-By line, and wait. If the
+   change isn't a small issue, offer the `audit` skill in one line; don't run it unasked.
 6. **Commit** only when told ("commit"). Work in its own worktree (a lane, the small-items lane, a coordinator small
    issue) commits on its own branch and doesn't land:
    - RZE's subject style, `<Area>: <subject>` (e.g. `Mesh pass performance S2: batches sorted by state`), no issue ID

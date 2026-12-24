@@ -23,6 +23,11 @@ driving the editor are covered by the `run-rze` skill (`.claude/skills/run-rze/`
 - **Paths written into files** (scenes, assets, configs) use `Filepath::GetSerializedPath()`, always `\`, so a file is
   the same whichever platform wrote it. Read a stored path through `Filepath`, never `std::filesystem::path` on the raw
   string: on Linux that doesn't split on `\` (`stem()` returns the whole path).
+- **Linux code assumes no particular desktop or distribution.** Follow the freedesktop.org specs or POSIX directly,
+  rather than calling tools only some systems have (`gio`, KDE's or GNOME's). If one can't be avoided, carry on without
+  it and log that. The `run-rze` driver is exempt.
+- **Per-platform files end in the platform's name:** `Windows/ShellWindows.cpp`, `Linux/ShellLinux.cpp`. The shared
+  header has no suffix. Graphics backends keep their prefix (`DX11Device`, `GLDevice`). `WideStrings` stays as it is.
 
 ## Code conventions
 
@@ -46,11 +51,18 @@ driving the editor are covered by the `run-rze` skill (`.claude/skills/run-rze/`
 - **Transient state on demand:** state that only exists during an operation (a rename, a prompt, a pick in flight)
   goes in one struct behind `std::unique_ptr`, created when it starts and reset when it ends. Define the struct in
   the .cpp, which moves the owner's destructor there too. Use `std::optional` only for about pointer-sized data.
+- **Constructors only set up their own object.** Calls to other systems go in whoever creates it, or in a start step.
+- **No `std::vector<std::unique_ptr<T>>` just to keep addresses stable.** Store the items contiguously and promise less
+  ("valid until the next call"), or hand out an index. Polymorphic types are fine. Existing uses aren't a precedent.
 - **Put code where it belongs**, not next to its first caller. Ask what it depends on and who else could use it: pure
   maths in `Utils/Math`, asset-kind knowledge in `AssetPaths`, platform calls in `Utils/Platform`, editor-only
   behaviour in the Editor. Take the lowest module whose *subject* it is, not the lowest it compiles in (`CubeMap`
   encodes D3D's cube layout, so it's in `Engine/Graphics`). Search for an existing home first. Before writing a helper
   on a math type, read that type's header. Say where new code goes and why when proposing it.
+- **Shared systems stay generic.** The async layer serves the editor and games alike, so callers state what kind of
+  work they have, and the system doesn't guess.
+- **Automation support stays beside the engine**, in its own project, using hooks that already exist. If one is missing,
+  propose the smallest general one.
 - **glm only in `Utils/Src/Utils/Math`.** Nothing else uses `glm::`, includes `GLM/` or calls
   `GetInternalVec/Mat/Quat()`. If something is missing, add it to the math classes, then call that. For float-pointer
   APIs (ImGui, ImGuizmo) use `GetValuePtr()`. The math classes only get strictly mathematical helpers.
@@ -60,11 +72,15 @@ driving the editor are covered by the `run-rze` skill (`.claude/skills/run-rze/`
 - **Shader buffer layouts:** layouts shared between render stages, or for a general concept like lighting, go in
   `Engine/Src/Graphics/GraphicsLayouts.h` (`namespace GraphicsLayouts`). A layout tied to one stage's behaviour stays
   nested in that stage. Don't change the Rendering module for this without asking.
+- **Logic classes draw no UI.** The panel draws its controls and each settings page its options, through narrow
+  accessors. They can share data and formatting, but not drawing functions.
 - **Editor UI corners are rounded** with `EditorStyle::k_cornerRounding` (`UI/Framework/EditorStyle.h`):
   - use `EditorUI::TreeNode`, not `ImGui::TreeNodeEx`, which draws its highlight square;
   - hand-drawn highlights pass `k_cornerRounding` themselves;
   - after an ImGui upgrade, check tree-node highlights (`EditorUI::TreeNode` uses ImGui internals) in the Object
     Browser, the Content Browser tree, inspector arrays and Task History.
+- **Plain names:** `Clear`, `Reset`, `Discard` or `Remove`, not `Forget`.
+- **Comments read straight through:** short sentences, one thought each, with no clause wedged between commas.
 
 ## Repository
 
@@ -100,14 +116,19 @@ driving the editor are covered by the `run-rze` skill (`.claude/skills/run-rze/`
 ## Working together
 
 - **Issues run as lanes by default**: one worktree, tab and session per Linear issue (the `lanes` skill). The workflow
-  skills (`lanes`, `work-graph`, `linear`, `sync-workflow`, `verify`) are shared with the other repositories that use them (kept in step by `sync-workflow`); RZE's own settings, Linear
-  conventions and lane prompt are in `.claude/workflow/`.
+  skills (`lanes`, `work-graph`, `linear`, `sync-workflow`, `verify`, `audit`) are shared with the other repositories
+  that use them (kept in step by `sync-workflow`); RZE's own settings, Linear conventions and lane prompt are in
+  `.claude/workflow/`.
 - **One item at a time** in each session or lane. After each item: build, verify, and report results (with numbers when relevant). Then give
   that item's commit subject and description, ending with the Co-Authored-By line, and wait. **Never commit without
   being told to.** "commit" or "committed" in reply means make the commit yourself, then check `git log -1`. In its
   own worktree (a lane, or a coordinator's small issue) that commit stays on its branch: only **"land"** rebases and
   fast-forwards it onto the base (`linear.md`, steps 6 and 7). Once it's committed (in a worktree: landed), ask to
   start the next item, with that item's plan in implementation order in the same message.
+- **Questions are prompts with options**, the recommended one first, and always one to say or hear more. Each makes
+  sense on its own.
+- **Mark what changed** when revising a plan the user has seen: a changelog at the top, a tag on each changed passage,
+  and removed text struck through.
 - **Docs:** after each finished task, ask whether to update `Docs/Generated/Engine`, naming the pages likely affected.
   In a multi-task plan, don't ask per task: do all the docs when the last implementation task is committed.
 - **Push back** on an idea (the user's or your own earlier one) when there's a decision-relevant case against it: no
@@ -123,4 +144,5 @@ driving the editor are covered by the `run-rze` skill (`.claude/skills/run-rze/`
   side, in the same build configuration and `imgui.ini` layout, on the desktop: never in a nested session
   (`driver.py --nested`), so the numbers are full speed. The same goes for any baseline an A/B is later compared
   against. Report tables with a % delta column (mean, median, p95,
-  p99, spread), and say plainly when a difference is within noise.
+  p99, spread), and say plainly when a difference is within noise. A whole A/B takes at most about 10 minutes. A small
+  rise in memory for a needed feature is fine for now, but report it.
