@@ -143,6 +143,8 @@ Tell the user which lanes started (the tab, the session ID and the base). They r
 
 **Start the watch**, if it isn't running yet: a background Bash (not a Monitor) running `python3 -u <main>/.claude/skills/lanes/watch.py <scratchpad>/lanes > /dev/null 2>&1`. It colours the tabs and sends this session nothing, so it needs no re-arming. Stop it when the last lane is cleaned up.
 
+**Start the closed-tab watch** too, if it isn't running yet: a background Bash running `python3 -u <main>/.claude/skills/lanes/closed_watch.py <scratchpad>/lanes`. It exits when a lane's tab has closed, printing `finished <lane> <branch>` (its state is `done`: it landed and marked itself free) or `unfinished <lane>`, one line per lane, and records each in `<dir>/closed-reported` so it never reports one twice. On each exit, act on its lines (step 4, "When the user closes a lane's tab"), then start it again while any lane runs. Stop it with the other watch.
+
 ## 3. While lanes run
 
 - **Don't relay lane events.** The tab colours tell the user which lane needs them; the coordinator posts no message when a lane stops, asks, or is free, and no summary of lane events. If the user asks what a lane needs, read the end of `<scratchpad>/lanes/attention.log`. The coordinator still speaks up for what only it sees: a wave about to start (work graphs), a lane waiting for a slot, a landing that needs a decision.
@@ -193,7 +195,12 @@ How a lane tells the coordinator it needs the user, and how its tab shows that. 
 - A lane started without the hooks (no `--settings` file) gets neither colours nor events: say so.
 - Removing a lane's state file (step 4) stops the watch colouring its tab. The tab keeps its last colour.
 
-## 4. Clean up (when the user says the lanes are done)
+## 4. Clean up (when the user says the lanes are done, or closes a finished lane's tab)
+
+**When the user closes a lane's tab** (the closed-tab watch, step 2):
+- `finished`: clean the lane up at once, without asking, as below: its worktree, its branch, its state file, and its prompt and settings files in the scratchpad. Then tell the user in one line. (That line is a cleanup report, not a relayed lane event.)
+- `unfinished`: it closed before landing, so its worktree may hold work. Clean up nothing; tell the user in one line and ask.
+- The small-items lane: remove its worktree only once its last issue has landed.
 
 For each finished lane:
 
@@ -204,7 +211,7 @@ git branch -d <TEAM>-N       # -d: refuses if not merged; then ask
 ```
 
 - If `remove` refuses (uncommitted changes), show the user what is left. Don't force it.
-- Remove the lane's `<scratchpad>/lanes/state/<lane>.json`, so the watch stops colouring its tab. It is a literal path, so a plain `rm` is fine.
+- Remove the lane's `<scratchpad>/lanes/state/<lane>.json`, so the watch stops colouring its tab, and its `<scratchpad>/lanes/settings-<lane>.json` and `<scratchpad>/<lane>.md`. They are literal paths, so a plain `rm` is fine.
 - The small-items lane's worktree has no branch of its own: remove it once its last issue has landed, and delete each `<TEAM>-N` branch as it lands.
 - Close the lane's tab only if the user asks, and only once its Claude session has exited: `qdbus-qt6 "$KONSOLE_DBUS_SERVICE" /Sessions/<ID> runCommand exit`. A Konsole session has no `close` method over D-Bus.
 - Never `rm -rf` a worktree, or any path built from a variable or a glob.
