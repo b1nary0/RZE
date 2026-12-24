@@ -17,6 +17,61 @@ def stepVariables() {
     ]
 }
 
+// GitHub: a commit status per platform (the check mark beside the commit), and the README's badges: shields.io
+// endpoint JSON in this public gist (RZE-windows.json, RZE-linux.json). The token is the Jenkins credential
+// github-rze-status, a fine-grained token with Commit statuses (this repository) and Gists, read and write
+def badgeGist() {
+    return 'b8a91c68717285b03779812f49acc568'
+}
+
+def jsonString(String text) {
+    return '"' + text.replace('\\', '\\\\').replace('"', '\\"') + '"'
+}
+
+// A failed request (no credential, GitHub unreachable, a rejected token) is only a warning: the build's result stays
+// about the code. An abort or the time limit still stops the build
+def github(String method, String path, String body) {
+    try {
+        writeFile file: 'github/request.json', text: body, encoding: 'UTF-8'
+        withCredentials([string(credentialsId: 'github-rze-status', variable: 'GITHUB_TOKEN')]) {
+            bat label: "GitHub ${method} ${path}",
+                script: "@curl.exe -sS -f -o NUL -w \"HTTP %%{http_code}\" -X ${method} -H \"Authorization: Bearer %GITHUB_TOKEN%\" -H \"Accept: application/vnd.github+json\" --data-binary @github\\request.json https://api.github.com${path}"
+        }
+    } catch (org.jenkinsci.plugins.workflow.steps.FlowInterruptedException interruption) {
+        throw interruption
+    } catch (error) {
+        echo "Warning: GitHub ${method} ${path} failed, the build goes on: ${error}"
+    }
+}
+
+// No link to the build: the Jenkins server isn't public. Contexts still pending are in RZE_PENDING, so the end of the
+// build can close the ones an abort or the time limit left open
+def postStatus(String context, String state, String result) {
+    github('POST', "/repos/${env.RZE_GITHUB_REPOSITORY}/statuses/${env.RZE_COMMIT}",
+           "{\"state\": ${jsonString(state)}, \"context\": ${jsonString(context)}, " +
+           "\"description\": ${jsonString("v${env.RZE_VERSION} build ${env.BUILD_NUMBER}: ${result}")}}")
+    def pending = []
+    for (open in (env.RZE_PENDING ?: '').tokenize(',')) {
+        if (open != context) { pending.add(open) }
+    }
+    if (state == 'pending') { pending.add(context) }
+    env.RZE_PENDING = pending.join(',')
+}
+
+// The badge shows the last build that finished the platform, so an aborted one leaves it alone
+def finishPlatform(String platform, String title, boolean passed) {
+    if (currentBuild.currentResult == 'ABORTED') {
+        postStatus(title, 'error', 'stopped')
+        return
+    }
+    postStatus(title, passed ? 'success' : 'failure', passed ? 'passed' : 'failed')
+    def badge = "{\"schemaVersion\": 1, \"label\": ${jsonString(title)}, " +
+                "\"message\": ${jsonString("${passed ? 'passing' : 'failing'} \u00b7 v${env.RZE_VERSION}")}, " +
+                "\"color\": ${jsonString(passed ? 'brightgreen' : 'red')}}"
+    github('PATCH', "/gists/${badgeGist()}",
+           "{\"files\": {${jsonString("RZE-${platform}.json")}: {\"content\": ${jsonString(badge)}}}}")
+}
+
 // One step of .ci/windows.ps1 or .ci/linux.sh. It writes to the output path, relative to the workspace
 def runStep(String platform, String step, String config, String output = null) {
     def results = "${env.WORKSPACE}/${output ?: "results/${platform}-${config}"}".replace('\\', '/')
@@ -59,6 +114,7 @@ def runConfiguration(String platform, String config) {
 
 // Builds and tests the configurations, then packages the ones that passed as one archive
 def runPlatform(String platform, String title, List configs, String extension) {
+    def passedAll = false
     catchError(buildResult: 'FAILURE', stageResult: 'FAILURE') {
         runStep(platform, 'generate', 'all')
         def passed = []
@@ -74,7 +130,9 @@ def runPlatform(String platform, String title, List configs, String extension) {
                 archiveArtifacts artifacts: file
             }
         }
+        passedAll = passed.size() == configs.size()
     }
+    finishPlatform(platform, title, passedAll)
 }
 
 pipeline {
@@ -110,6 +168,11 @@ pipeline {
                     // before anything compiles, if Version.cpp can't be read. Linux builds the same commit
                     env.RZE_VERSION = bat(label: 'version', returnStdout: true, script: '@python src\\Tools\\version.py read').trim()
                     currentBuild.displayName = "#${env.BUILD_NUMBER} v${env.RZE_VERSION}"
+                    // owner/name, from the job's remote (https://github.com/<owner>/<name>.git)
+                    env.RZE_GITHUB_REPOSITORY = scm.userRemoteConfigs[0].url
+                        .replaceFirst(/^https:\/\/github\.com\//, '').replaceFirst(/\.git$/, '')
+                    postStatus('Windows', 'pending', 'building')
+                    postStatus('Linux', 'pending', 'building')
                 }
             }
         }
@@ -126,6 +189,11 @@ pipeline {
     }
     post {
         always {
+            script {
+                for (context in (env.RZE_PENDING ?: '').tokenize(',')) {
+                    postStatus(context, 'error', "didn't finish")
+                }
+            }
             archiveArtifacts artifacts: 'results/**', excludes: '**/.keep', allowEmptyArchive: true
             // What the Editor logged in each smoke test (issues.json, Warnings NG's native format). No quality gate:
             // they're listed, but don't change the build's result

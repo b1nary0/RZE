@@ -187,6 +187,17 @@ job's history, and both packages carry the version. Jenkins builds only pushed c
 `Version.cpp` holds the version that push published (each landing sets it, the pre-push hook checks it), so the name
 is the published version. Pushes with no bump share a version: the build number and the commit tell their builds apart.
 
+**On GitHub:** the build sets a commit status per platform, the contexts `Windows` and `Linux`, so the commit list
+shows whether each built commit passed. Both go pending after the checkout, and each turns to success or failure when
+its platform finishes (described as e.g. `v0.10.2 build 11: passed`). An abort, or the time limit, leaves `error`. The
+statuses carry no link, since the Jenkins server isn't public. The README's Windows and Linux badges are shields.io
+endpoint badges, read from a public gist (`badgeGist` in the Jenkinsfile, the files `RZE-windows.json` and
+`RZE-linux.json`). The Jenkinsfile rewrites a platform's file when that platform finishes (`passing · v0.10.2` or
+`failing · v0.10.2`). The gist's cache and shields.io's cache can hold an old badge for a few minutes. The token
+is the Jenkins credential `github-rze-status`, a fine-grained token with Commit statuses (this repository) and Gists,
+read and write. When a request fails (an expired token, GitHub unreachable), the build logs a warning and its result
+stays as it was.
+
 Every build also keeps each configuration's results, `results/<platform>-<config>`: `unittests.xml` and the smoke
 test's output.
 

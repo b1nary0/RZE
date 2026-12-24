@@ -27,3 +27,5 @@ To build, debug and get IntelliSense in VS Code, open `Tools/Linux/VSCode/RZE.co
 
 
 [![Codacy Badge](https://api.codacy.com/project/badge/Grade/1e7ff76592894b2799776314e66f1f4d)](https://app.codacy.com/manual/b1nary0/RZE?utm_source=github.com&utm_medium=referral&utm_content=b1nary0/RZE&utm_campaign=Badge_Grade_Dashboard)
+[![Windows](https://img.shields.io/endpoint?url=https://gist.githubusercontent.com/b1nary0/b8a91c68717285b03779812f49acc568/raw/RZE-windows.json)](https://github.com/b1nary0/RZE/commits/look-what-claude-can-do)
+[![Linux](https://img.shields.io/endpoint?url=https://gist.githubusercontent.com/b1nary0/b8a91c68717285b03779812f49acc568/raw/RZE-linux.json)](https://github.com/b1nary0/RZE/commits/look-what-claude-can-do)
