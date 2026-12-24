@@ -6,5 +6,3 @@
 #include <memory>
 #include <mutex>
 #include <thread>
-
-#define MAX_WORKER_THREADS 4

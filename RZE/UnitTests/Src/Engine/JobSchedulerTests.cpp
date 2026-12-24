@@ -9,17 +9,43 @@
 #include <thread>
 #include <vector>
 
+TEST_CASE("Workers get the hardware threads that aren't dedicated or spare (4 to 16 workers)")
+{
+	using Threading::JobScheduler;
+
+	// One spare for the rest of the system
+	constexpr U32 k_reserved = static_cast<U32>(Threading::EDedicatedThread::Count) + 1;
+	CHECK(JobScheduler::ComputeWorkerCount(4 + k_reserved) == 4);
+	CHECK(JobScheduler::ComputeWorkerCount(6 + k_reserved) == 6);
+	CHECK(JobScheduler::ComputeWorkerCount(15 + k_reserved) == 15);
+	CHECK(JobScheduler::ComputeWorkerCount(16 + k_reserved) == 16);
+	// Few hardware threads, or an unknown number
+	CHECK(JobScheduler::ComputeWorkerCount(4) == 4);
+	CHECK(JobScheduler::ComputeWorkerCount(1) == 4);
+	CHECK(JobScheduler::ComputeWorkerCount(0) == 4);
+	// Many
+	CHECK(JobScheduler::ComputeWorkerCount(64) == 16);
+
+	JobScheduler& scheduler = JobScheduler::Get();
+	scheduler.Initialize();
+	CHECK(scheduler.GetWorkerCount() == JobScheduler::ComputeWorkerCount(std::thread::hardware_concurrency()));
+	scheduler.ShutDown();
+}
+
 TEST_CASE("Background jobs never take every worker, so a foreground job still runs while they're busy")
 {
 	Threading::JobScheduler& scheduler = Threading::JobScheduler::Get();
 	scheduler.Initialize();
+
+	const U32 maxBackground = scheduler.GetMaxActiveBackgroundJobs();
+	CHECK(maxBackground == scheduler.GetWorkerCount() / 2);
 
 	std::atomic<bool> releaseBackground{ false };
 	std::atomic<U32> runningBackground{ 0 };
 	std::atomic<U32> mostRunningBackground{ 0 };
 
 	// More than the lane can run at once
-	const U32 backgroundJobCount = Threading::JobScheduler::k_maxActiveBackgroundJobs + 2;
+	const U32 backgroundJobCount = maxBackground + 2;
 	for (U32 jobIndex = 0; jobIndex < backgroundJobCount; ++jobIndex)
 	{
 		scheduler.PushJob(Threading::Job::Task([&]()
@@ -38,10 +64,10 @@ TEST_CASE("Background jobs never take every worker, so a foreground job still ru
 			}), Threading::EJobLane::Background);
 	}
 
-	CHECK(WaitUntil([&]() { return runningBackground.load() == Threading::JobScheduler::k_maxActiveBackgroundJobs; }));
+	CHECK(WaitUntil([&]() { return runningBackground.load() == maxBackground; }));
 	// Give any worker that shouldn't take one the chance to
 	std::this_thread::sleep_for(std::chrono::milliseconds(50));
-	CHECK(mostRunningBackground.load() == Threading::JobScheduler::k_maxActiveBackgroundJobs);
+	CHECK(mostRunningBackground.load() == maxBackground);
 
 	std::atomic<bool> foregroundRan{ false };
 	const Threading::JobHandle foreground = scheduler.PushJob(Threading::Job::Task([&]() { foregroundRan = true; }));
@@ -51,7 +77,7 @@ TEST_CASE("Background jobs never take every worker, so a foreground job still ru
 	releaseBackground = true;
 	scheduler.WaitForIdle();
 	CHECK(runningBackground.load() == 0);
-	CHECK(mostRunningBackground.load() == Threading::JobScheduler::k_maxActiveBackgroundJobs);
+	CHECK(mostRunningBackground.load() == maxBackground);
 
 	scheduler.ShutDown();
 }
@@ -61,11 +87,13 @@ TEST_CASE("ShutDown abandons queued jobs without running them, and returns once 
 	Threading::JobScheduler& scheduler = Threading::JobScheduler::Get();
 	scheduler.Initialize();
 
+	const U32 workerCount = scheduler.GetWorkerCount();
+
 	// Every worker held until released, so whatever is pushed next stays queued
 	std::atomic<bool> releaseRunning{ false };
 	std::atomic<U32> runningCount{ 0 };
 	std::vector<Threading::JobHandle> running;
-	for (U32 jobIndex = 0; jobIndex < MAX_WORKER_THREADS; ++jobIndex)
+	for (U32 jobIndex = 0; jobIndex < workerCount; ++jobIndex)
 	{
 		running.push_back(scheduler.PushJob(Threading::Job::Task([&]()
 			{
@@ -76,7 +104,7 @@ TEST_CASE("ShutDown abandons queued jobs without running them, and returns once 
 				}
 			})));
 	}
-	CHECK(WaitUntil([&]() { return runningCount.load() == MAX_WORKER_THREADS; }));
+	CHECK(WaitUntil([&]() { return runningCount.load() == workerCount; }));
 
 	std::atomic<U32> queuedRanCount{ 0 };
 	std::vector<Threading::JobHandle> queued;

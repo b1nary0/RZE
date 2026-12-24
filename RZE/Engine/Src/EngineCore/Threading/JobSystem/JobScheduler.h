@@ -15,8 +15,18 @@ namespace Threading
 		// Work someone is waiting on, e.g. loading the scene being opened
 		Foreground,
 		// Work nobody is waiting on, e.g. rendering thumbnails. A worker only takes it when no foreground job is
-		// queued, and it never runs on every worker at once, so a foreground job always has a worker to start on.
+		// queued, and it runs on at most half the workers at once, so it leaves room for foreground jobs.
 		Background
+	};
+
+	// The threads that run as long as the engine does and shouldn't have to wait for a hardware thread. The job system
+	// leaves one for each when it sizes its worker pool (JobScheduler::ComputeWorkerCount), so add a new one here.
+	enum class EDedicatedThread : U8
+	{
+		Main,
+		Render,
+
+		Count
 	};
 
 	class JobScheduler
@@ -24,9 +34,12 @@ namespace Threading
 		friend class WorkerThread;
 
 	public:
-		// Background jobs run on at most this many workers at once
-		static constexpr U32 k_maxActiveBackgroundJobs = MAX_WORKER_THREADS - 1;
-		static_assert(k_maxActiveBackgroundJobs > 0, "Background jobs need a worker of their own");
+		static constexpr U32 k_minWorkerCount = 4;
+		// Decoding a scene's textures gains little from more
+		static constexpr U32 k_maxWorkerCount = 16;
+		// Hardware threads left for the OS, the graphics driver and other programs
+		static constexpr U32 k_spareThreadCount = 1;
+		static_assert(k_minWorkerCount >= 2, "Background jobs get half the workers, so there must be at least two");
 
 	public:
 		JobScheduler();
@@ -40,6 +53,7 @@ namespace Threading
 		}
 
 	public:
+		// Starts as many workers as this machine has room for (ComputeWorkerCount)
 		void Initialize();
 
 		// Jobs still sitting in the queue are abandoned (never run), in-flight jobs are allowed to finish,
@@ -59,6 +73,16 @@ namespace Threading
 
 		// Jobs waiting in both lanes
 		size_t GetQueueSize() const;
+
+		// How many workers to run on a machine with this many hardware threads. Each dedicated thread
+		// (EDedicatedThread) keeps one, k_spareThreadCount stay free, and the workers get the rest. The result is
+		// always from k_minWorkerCount to k_maxWorkerCount. Pass 0 if the number is unknown.
+		static U32 ComputeWorkerCount(U32 hardwareThreadCount);
+
+		// Zero until Initialize
+		U32 GetWorkerCount() const { return m_workerCount; }
+		// Background jobs run on at most this many workers at once: half of them
+		U32 GetMaxActiveBackgroundJobs() const { return m_workerCount / 2; }
 
 	private:
 		// Called by worker threads. Blocks until a job is available; returns false when the worker should exit.
@@ -81,6 +105,9 @@ namespace Threading
 		bool m_isInitialized = false;
 		bool m_isShuttingDown = false;
 
-		WorkerThread m_workerThreads[MAX_WORKER_THREADS];
+		// Set by Initialize, before the workers start
+		U32 m_workerCount = 0;
+		// The first m_workerCount run
+		WorkerThread m_workerThreads[k_maxWorkerCount];
 	};
 }

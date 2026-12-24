@@ -2,6 +2,9 @@
 
 #include <Utils/DebugUtils/Debug.h>
 
+#include <algorithm>
+#include <iterator>
+
 namespace Threading
 {
 	JobScheduler::JobScheduler()
@@ -10,14 +13,13 @@ namespace Threading
 
 	JobScheduler::~JobScheduler()
 	{
-		for (int i = 0; i < MAX_WORKER_THREADS; ++i)
-		{
-			AssertExpr(!m_workerThreads[i].IsRunning());
-		}
+		AssertExpr(std::none_of(std::begin(m_workerThreads), std::end(m_workerThreads),
+			[](const WorkerThread& worker) { return worker.IsRunning(); }));
 	}
 
 	void JobScheduler::Initialize()
 	{
+		const U32 hardwareThreadCount = std::thread::hardware_concurrency();
 		{
 			std::lock_guard<std::mutex> lock(m_mutex);
 			if (m_isInitialized)
@@ -27,9 +29,12 @@ namespace Threading
 
 			m_isInitialized = true;
 			m_isShuttingDown = false;
+			m_workerCount = ComputeWorkerCount(hardwareThreadCount);
 		}
 
-		for (U32 i = 0; i < MAX_WORKER_THREADS; ++i)
+		RZE_LOG_ARGS("Job system started: %u workers for %u hardware threads", m_workerCount, hardwareThreadCount);
+
+		for (U32 i = 0; i < m_workerCount; ++i)
 		{
 			m_workerThreads[i].Start(*this, i);
 		}
@@ -58,7 +63,7 @@ namespace Threading
 
 		m_jobAvailableCV.notify_all();
 
-		for (int i = 0; i < MAX_WORKER_THREADS; ++i)
+		for (U32 i = 0; i < m_workerCount; ++i)
 		{
 			m_workerThreads[i].Join();
 		}
@@ -108,6 +113,13 @@ namespace Threading
 	{
 		std::lock_guard<std::mutex> lock(m_mutex);
 		return m_jobQueue.size() + m_backgroundJobQueue.size();
+	}
+
+	U32 JobScheduler::ComputeWorkerCount(U32 hardwareThreadCount)
+	{
+		constexpr U32 k_reservedCount = static_cast<U32>(EDedicatedThread::Count) + k_spareThreadCount;
+		const U32 availableCount = hardwareThreadCount > k_reservedCount ? hardwareThreadCount - k_reservedCount : 0;
+		return std::clamp(availableCount, k_minWorkerCount, k_maxWorkerCount);
 	}
 
 	bool JobScheduler::WaitForJob(Job& outJob, EJobLane& outLane)
@@ -165,6 +177,6 @@ namespace Threading
 
 	bool JobScheduler::CanStartBackgroundJob() const
 	{
-		return !m_backgroundJobQueue.empty() && m_activeBackgroundJobCount < k_maxActiveBackgroundJobs;
+		return !m_backgroundJobQueue.empty() && m_activeBackgroundJobCount < GetMaxActiveBackgroundJobs();
 	}
 }
