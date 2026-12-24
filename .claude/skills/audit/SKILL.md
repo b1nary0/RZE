@@ -1,11 +1,11 @@
 ---
 name: audit
-description: Audit code for integrity, clarity, structure, architecture, formatting and syntax, performance that matters, and contradictions between the code, its comments, tests, docs and rules. Works on the current change, or on a file, folder or module. Use when the user asks to audit code, to check it against the architecture principles, or to look for contradictions, and offer it at the Report step of an issue that isn't small. For a bug hunt alone, /code-review is enough.
+description: Audit code for integrity, security, clarity, structure, architecture, formatting and syntax, performance that matters, and contradictions between the code, its comments, tests, docs and rules. Works on the current change, or on a file, folder or module. Use when the user asks to audit code, to check it against the architecture principles, or to look for contradictions, and offer it at the Report step of an issue that isn't small. For a bug hunt alone, /code-review is enough.
 ---
 
 # Audit code
 
-This skill is shared between repositories (kept in step with `sync-workflow`). It holds the method. **What the code is checked against is per repository**, in `<main>/.claude/workflow/audit.md` (`<main>` is the main checkout, from `.claude/workflow/repo.md`): where the principles are written, the module layers, the formatting, the hot paths and the known exceptions. Read it first, then the sources it names.
+This skill is shared between repositories (kept in step with `sync-workflow`). It holds the method. **What the code is checked against is per repository**, in `<main>/.claude/workflow/audit.md` (`<main>` is the main checkout, from `.claude/workflow/repo.md`): where the principles are written, the module layers, the security rules, the formatting, the hot paths and the known exceptions. Read it first, then the sources it names.
 
 **Which copy, in a worktree:** the main checkout's rules and `audit.md`. If the worktree has its own changes to them, use the worktree's, and say so.
 
@@ -33,23 +33,37 @@ Do each one. A pass that finds nothing is a good result: never add findings to f
    - checks that disappear in some build configurations
    - every platform the repository supports
    - tests: would one fail if this code broke?
-2. **Clarity:** can someone new to it follow it?
+2. **Security:** can input from someone else do harm? (See "Security" below.)
+3. **Clarity:** can someone new to it follow it?
    - names say what the thing is or does, and one thing has one name
    - comments say why, are true, and read straight through
    - control flow can be followed without running it in your head
-3. **Structure:** is it the simplest shape that does the job?
+4. **Structure:** is it the simplest shape that does the job?
    - it's in the module whose subject it is, with one owner for each piece of state
    - it doesn't repeat something that exists: search before saying so, and name what exists
    - every option, parameter and layer has a user today. Flexibility nothing needs is a finding.
-4. **Architecture:** does it follow the written principles?
+5. **Architecture:** does it follow the written principles?
    - go through the sources in `audit.md` rule by rule
    - quote the rule and where it's written. Without a rule to quote, it's a Structure finding or an opinion: say which.
    - a principle that seems to apply but isn't written anywhere goes under "Rules to write down"
-5. **Formatting and syntax:** does it match `audit.md`, and then the code around it?
+6. **Formatting and syntax:** does it match `audit.md`, and then the code around it?
    - language use: const, includes, casts, types, initialisation, warnings on any compiler
    - group small ones into a single finding per file
-6. **Performance:** is there a cost worth fixing? (Next section.)
-7. **Contradictions:** do two sources disagree? (The section after.)
+7. **Performance:** is there a cost worth fixing? (See "Performance" below.)
+8. **Contradictions:** do two sources disagree? (See "Contradictions" below.)
+
+### Security: follow the input
+
+How deep this goes is up to `audit.md`'s Security section. It says who could attack, where their input comes in, and the rules that hold it. Then:
+
+- **Follow each input** the code touches, from where it comes in to where it's used: a program that's started, a path, a query, memory, the screen, a log. Check it against every rule on the way.
+- **Look for a way around a rule,** not only at the rule: a new route that skips the check, a check made before something changes, a default that allows.
+- **Check that a safeguard fails closed:** on an error, an unknown value or a missing answer, does it refuse?
+- **Check that a test holds it,** and would fail if the safeguard were removed.
+
+A security finding names the whole path: who controls the input, how it gets there, and what they gain. If a step can't be shown from the code, mark the finding **unconfirmed**. Something only the user can do to themselves isn't a security finding.
+
+Read the code to show a path. Don't run an attack against anything but a scratch copy made for it.
 
 ### Performance: evidence, or leave it out
 
@@ -101,7 +115,7 @@ Lead with the verdict in a sentence: is it sound, and what matters most. Then:
    | # | Level | Where | Problem and what it causes | Suggested fix |
    |---|---|---|---|---|
 
-   - **Must fix:** wrong results, a crash, a broken build, or a broken rule with a real consequence
+   - **Must fix:** wrong results, a crash, a broken build, a security path an attacker can use, or a broken rule with a real consequence
    - **Should fix:** will cost time or cause mistakes later
    - **Consider:** a real improvement, but fine to leave
 2. **Contradictions**, lettered, each with a level, both sides quoted, and a recommendation
@@ -125,6 +139,7 @@ Leave out empty sections. Use `file:line` for every location. Don't praise, and 
 ```markdown
 ## Principles
 ## Layers
+## Security
 ## Formatting
 ## Hot paths
 ## Known exceptions

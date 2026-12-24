@@ -19,6 +19,13 @@ If two of these disagree, that's a contradiction to report, not a ranking to app
 
 `Docs/Generated/Engine/02-Architecture/Module-Dependency-Graph.md` has the graph. In short: Utils and Externals depend on nothing of RZE's, Rendering on those two, Engine on all three, and the Editor, Game and tools on Engine. The build doesn't catch every upward include, so check each new `#include` against it.
 
+## Security
+
+A light pass: RZE runs on the user's own machine and opens no network connections. Two places to check:
+
+- **Files made elsewhere:** scenes, `.meshasset` and material files, textures. Is a count or size read from one checked against the file's real size, before it's used to allocate or index memory? A check that only an assert makes is gone in Retail.
+- **Programs it starts:** the process and shell calls in `Utils/Platform`. Can a file's name or contents choose the program, or become part of a shell command?
+
 ## Formatting
 
 There's no formatter, so these come from the code. Where a file differs, follow the file.
