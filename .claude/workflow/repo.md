@@ -49,6 +49,8 @@ unless the user says otherwise.
   projects and `ProjectData` are gitignored).
 - Specs in `Docs/Plans/` are gitignored: read them from the main checkout, `/home/JPOD/dev/RZE/Docs/Plans/`.
 - Both platforms must build. A lane builds Linux only and names what Windows needs checked.
+- "commit" makes the commit on the lane's branch and stops; only "land" rebases, syncs the version and fast-forwards
+  the base (steps 6 and 7).
 - No A/B performance numbers while other lanes run; offer the A/B for after the lanes are done.
 - RZE's git rules: never `git stash`; scope checkouts and restores to exact files; never stage `imgui.ini`,
   `Editor.args.json` or `Docs/Plans/`.

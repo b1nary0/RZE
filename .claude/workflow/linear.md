@@ -70,12 +70,19 @@ The rules in CLAUDE.md ("Working together") apply; in Linear terms:
 5. **Report:** set it **In Review**. Add `**Result (date, uncommitted):**` before the Notes: what was done, changes from
    the Decisions, and the results. Give the commit subject and description, ask the user to call the version bump
    (below) and put the call above the Co-Authored-By line, and wait.
-6. **Commit** only when told ("commit"):
+6. **Commit** only when told ("commit"). Work in its own worktree (a lane, the small-items lane, a coordinator small
+   issue) commits on its own branch and doesn't land:
    - RZE's subject style, `<Area>: <subject>` (e.g. `Mesh pass performance S2: batches sorted by state`), no issue ID
      in the subject; the description ends with a link to the issue and the Co-Authored-By line
-   - after the rebase: `python3 Tools/version.py sync --base <base> --amend` (below), and rebuild if it changed the
-     version
-   - check `git log -1`, set the issue **Done**, and replace "uncommitted" with the hash, the call and the version:
+   - check `git log -1`; the issue stays **In Review**, and "uncommitted" becomes `committed <hash> on <branch>, not
+     landed`
+   - changes asked for before landing are amended into the same commit
+   - a session committing straight onto the base has nothing to land: it goes on to step 7's Linear steps at once
+7. **Land** only when told ("land"); "commit" never lands:
+   - rebase onto the base, rerun the checks (`verify.md`), then `python3 Tools/version.py sync --base <base> --amend`
+     (below), and rebuild if it changed the version
+   - fast-forward the base (`merge --ff-only`)
+   - set the issue **Done**, and change the Result note to the hash on the base, the call and the version:
      `**Result (date, <hash>, bump: minor|patch|none, v<version>):**`
    - then **archive** (the linear skill)
    - ask whether to update `Docs/Generated/Engine`, naming the pages likely affected

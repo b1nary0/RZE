@@ -104,8 +104,10 @@ driving the editor are covered by the `run-rze` skill (`.claude/skills/run-rze/`
   conventions and lane prompt are in `.claude/workflow/`.
 - **One item at a time** in each session or lane. After each item: build, verify, and report results (with numbers when relevant). Then give
   that item's commit subject and description, ending with the Co-Authored-By line, and wait. **Never commit without
-  being told to.** "commit" or "committed" in reply means make the commit yourself, then check `git log -1`. Once it's
-  committed, ask to start the next item, with that item's plan in implementation order in the same message.
+  being told to.** "commit" or "committed" in reply means make the commit yourself, then check `git log -1`. In its
+  own worktree (a lane, or a coordinator's small issue) that commit stays on its branch: only **"land"** rebases and
+  fast-forwards it onto the base (`linear.md`, steps 6 and 7). Once it's committed (in a worktree: landed), ask to
+  start the next item, with that item's plan in implementation order in the same message.
 - **Docs:** after each finished task, ask whether to update `Docs/Generated/Engine`, naming the pages likely affected.
   In a multi-task plan, don't ask per task: do all the docs when the last implementation task is committed.
 - **Push back** on an idea (the user's or your own earlier one) when there's a decision-relevant case against it: no

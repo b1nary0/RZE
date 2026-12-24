@@ -21,7 +21,7 @@ One lane works on one Linear issue. A lane is named after its issue's ID, **`<TE
 - its branch: `<TEAM>-N`
 - its Konsole tab title: `<TEAM>-N`
 
-Each lane is a Claude session in its own tab. It runs the issue's normal per-issue workflow with the user (review, plan, build, verify, report, commit) and lands its commit by fast-forward on **its base**: the branch the main checkout was on when the lane started.
+Each lane is a Claude session in its own tab. It runs the issue's normal per-issue workflow with the user (review, plan, build, verify, report, commit, land) and lands its commit by fast-forward on **its base**: the branch the main checkout was on when the lane started. **"commit" and "land" are separate words:** "commit" makes the commit on the lane's own branch and stops; only "land" rebases it and fast-forwards the base.
 
 This session is the **coordinator**. It plans the lanes, starts them, starts lanes that were waiting, and cleans up. It doesn't do lane work itself, apart from small issues (step 0). While lanes run, it never commits in the main checkout, edits it, or switches its branch: lanes fast-forward their base there.
 
@@ -46,7 +46,7 @@ While lanes run, the limit holds: when a lane lands and frees a slot, start the 
 
 **Small issues are done in the coordinator session, not as a lane.** `repo.md` says what small means. Everything else is a lane. When unsure, tell the user which you'd pick and why.
 
-A small issue follows the same per-issue workflow, with the lighter verification `repo.md` gives. While lanes are running, the coordinator does it in its own worktree (`<wt>`, branch `<TEAM>-N`, with no tab), and lands it with `merge --ff-only` like a lane. Its changes must never sit in the main checkout, because a dirty main checkout makes the lanes' fast-forward landing fail.
+A small issue follows the same per-issue workflow, with the lighter verification `repo.md` gives. While lanes are running, the coordinator does it in its own worktree (`<wt>`, branch `<TEAM>-N`, with no tab), and lands it with `merge --ff-only` like a lane, on "land" too. Its changes must never sit in the main checkout, because a dirty main checkout makes the lanes' fast-forward landing fail.
 
 **The small-items lane.** The user may instead put the small issues on one lane of their own, worked strictly in the order given:
 - its worktree (from `repo.md`), created with `git -C <main> worktree add -q --detach <small wt> <base>`, then `git -C <small wt> switch -q -c <TEAM>-<first>`
@@ -212,6 +212,7 @@ git branch -d <TEAM>-N       # -d: refuses if not merged; then ask
 ## Rules for every lane (they're in `lane-prompt.md`; keep them in sync)
 
 - Lanes follow the `linear` skill and `.claude/workflow/linear.md`. The prompt points at the main checkout's copies by absolute path, so a lane always reads the current ones.
-- One issue per lane (the small-items lane: its issues in order, one at a time), and the team's per-issue workflow (`linear.md`): review, Decisions, plan, wait for "start", build, verify, report, commit only on the user's yes.
-- Landing: check the main checkout is still on the base (stop and ask if not), `git rebase <base>`, the verification once more, one commit in the repository's style with the Co-Authored-By line, then `git -C <main> merge --ff-only <TEAM>-N`. Never force anything, never merge non-fast-forward, never commit in the main checkout. After the issue is Done and archived, the done command (Attention highlights) marks the lane free.
+- One issue per lane (the small-items lane: its issues in order, one at a time), and the team's per-issue workflow (`linear.md`): review, Decisions, plan, wait for "start", build, verify, report, commit only on the user's word (on the lane's branch), land only on "land".
+- Commit (on the user's word): one commit in the repository's style with the Co-Authored-By line, on the lane's branch. The issue stays In Review.
+- Landing (only on "land"): check the main checkout is still on the base (stop and ask if not), `git rebase <base>`, the verification once more, then `git -C <main> merge --ff-only <TEAM>-N`. Never force anything, never merge non-fast-forward, never commit in the main checkout. After the issue is Done and archived, the done command (Attention highlights) marks the lane free.
 - The repository's own lane rules are listed in `repo.md`.
