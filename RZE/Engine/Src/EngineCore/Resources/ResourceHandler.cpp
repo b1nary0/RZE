@@ -1,6 +1,6 @@
 #include <EngineCore/Resources/ResourceHandler.h>
 
-#include <EngineCore/Threading/MainThreadDispatcher.h>
+#include <Utils/Threading.h>
 
 ResourceHandler::ResourceHandler()
 {
@@ -51,7 +51,7 @@ void ResourceHandler::ShutDown()
 
 bool ResourceHandler::TryBeginAsyncLoad(const std::string& resourceKey, const void* loader)
 {
-	AssertExpr(Threading::MainThreadDispatcher::Get().IsMainThread());
+	AssertExpr(Threading::IsMainThread());
 	AssertNotNull(loader);
 
 	return m_asyncLoads.emplace(resourceKey, loader).second;
@@ -59,7 +59,7 @@ bool ResourceHandler::TryBeginAsyncLoad(const std::string& resourceKey, const vo
 
 void ResourceHandler::EndAsyncLoad(const std::string& resourceKey, const void* loader)
 {
-	AssertExpr(Threading::MainThreadDispatcher::Get().IsMainThread());
+	AssertExpr(Threading::IsMainThread());
 
 	auto iter = m_asyncLoads.find(resourceKey);
 	AssertMsg(iter != m_asyncLoads.end() && iter->second == loader, "Ending an async load that this loader didn't begin");
@@ -71,7 +71,7 @@ void ResourceHandler::EndAsyncLoad(const std::string& resourceKey, const void* l
 
 bool ResourceHandler::IsAsyncLoadInProgress(const std::string& resourceKey) const
 {
-	AssertExpr(Threading::MainThreadDispatcher::Get().IsMainThread());
+	AssertExpr(Threading::IsMainThread());
 
 	return m_asyncLoads.find(resourceKey) != m_asyncLoads.end();
 }
@@ -83,14 +83,14 @@ std::string ResourceHandler::CreateResourceKey(const Filepath& resourcePath)
 
 bool ResourceHandler::HasResource(const Filepath& resourcePath) const
 {
-	AssertExpr(Threading::MainThreadDispatcher::Get().IsMainThread());
+	AssertExpr(Threading::IsMainThread());
 
 	return mResourceTable.find(CreateResourceKey(resourcePath)) != mResourceTable.end();
 }
 
 ResourceHandle ResourceHandler::GetHandle(const Filepath& resourcePath)
 {
-	AssertExpr(Threading::MainThreadDispatcher::Get().IsMainThread());
+	AssertExpr(Threading::IsMainThread());
 
 	const std::string resourceKey = CreateResourceKey(resourcePath);
 
@@ -105,7 +105,7 @@ ResourceHandle ResourceHandler::GetHandle(const Filepath& resourcePath)
 
 ResourceHandle ResourceHandler::RegisterLoadedResource(const Filepath& resourcePath, IResource* resource)
 {
-	AssertExpr(Threading::MainThreadDispatcher::Get().IsMainThread());
+	AssertExpr(Threading::IsMainThread());
 	AssertNotNull(resource);
 
 	const std::string resourceKey = CreateResourceKey(resourcePath);
@@ -180,7 +180,7 @@ void ResourceHandler::EraseEntry(const ResourceSource& resourceSource)
 
 ResourceHandle ResourceHandler::AddUnnamedResource(std::unique_ptr<IResource>&& resource, const std::string& displayName)
 {
-	AssertExpr(Threading::MainThreadDispatcher::Get().IsMainThread());
+	AssertExpr(Threading::IsMainThread());
 
 	if (resource == nullptr)
 	{

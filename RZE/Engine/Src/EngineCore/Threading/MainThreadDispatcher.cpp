@@ -1,15 +1,12 @@
 #include <EngineCore/Threading/MainThreadDispatcher.h>
 
 #include <Utils/DebugUtils/Debug.h>
+#include <Utils/Threading.h>
 
 namespace Threading
 {
 	void MainThreadDispatcher::Initialize()
 	{
-		{
-			std::lock_guard<std::mutex> lock(m_mutex);
-			m_mainThreadID = std::this_thread::get_id();
-		}
 		m_tasks.Open();
 	}
 
@@ -30,11 +27,5 @@ namespace Threading
 		AssertExpr(IsMainThread());
 
 		m_tasks.RunAll();
-	}
-
-	bool MainThreadDispatcher::IsMainThread() const
-	{
-		std::lock_guard<std::mutex> lock(m_mutex);
-		return std::this_thread::get_id() == m_mainThreadID;
 	}
 }

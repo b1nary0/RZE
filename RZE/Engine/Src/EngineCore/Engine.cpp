@@ -18,6 +18,7 @@
 #include <Utils/Memory/MemoryUtils.h>
 #include <Utils/Platform/CmdLine.h>
 #include <Utils/Platform/Platform.h>
+#include <Utils/Threading.h>
 
 #include <imgui/ImGuizmo.h>
 
@@ -118,7 +119,7 @@ namespace
 	void TraceLogLine(Debug::ELogLevel level, std::string_view line)
 	{
 		const LogChannel channel = GetLogChannel(level);
-		if (Threading::MainThreadDispatcher::Get().IsMainThread())
+		if (Threading::IsMainThread())
 		{
 			DebugServices::Get().Trace(channel, std::string(line));
 			return;
@@ -146,6 +147,10 @@ RZE_Engine::~RZE_Engine()
 
 void RZE_Engine::Run(Functor<RZE_Application* const>& createApplicationCallback)
 {
+	// Before anything else, on the thread the engine runs its frames on: everything that checks for the main thread asks
+	// this
+	Threading::SetMainThread();
+
 	AssertNotNull(createApplicationCallback);
 	// First, so start-up can ask it what it needs (its splash screen). It's initialized later, in PostInit.
 	m_application = createApplicationCallback();

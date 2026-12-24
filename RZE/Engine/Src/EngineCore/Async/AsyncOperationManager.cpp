@@ -1,12 +1,12 @@
 #include <EngineCore/Async/AsyncOperationManager.h>
 
 #include <EngineCore/Async/AsyncFrameBudget.h>
-#include <EngineCore/Threading/MainThreadDispatcher.h>
 #include <EngineCore/Threading/JobSystem/JobScheduler.h>
 
 #include <Rendering/MemArena.h>
 
 #include <Utils/Memory/MemoryUtils.h>
+#include <Utils/Threading.h>
 
 namespace
 {
@@ -34,7 +34,7 @@ void AsyncOperationManager::Initialize()
 
 void AsyncOperationManager::ShutDown()
 {
-	AssertExpr(Threading::MainThreadDispatcher::Get().IsMainThread());
+	AssertExpr(Threading::IsMainThread());
 	AssertExpr(!m_isTicking);
 
 	m_isShutDown = true;
@@ -71,7 +71,7 @@ void AsyncOperationManager::ShutDown()
 
 void AsyncOperationManager::Start(const std::shared_ptr<AsyncOperation>& operation)
 {
-	AssertExpr(Threading::MainThreadDispatcher::Get().IsMainThread());
+	AssertExpr(Threading::IsMainThread());
 	AssertNotNull(operation);
 	AssertExpr(operation->GetState() == EAsyncOperationState::NotStarted);
 
@@ -103,7 +103,7 @@ void AsyncOperationManager::StartInternal(const std::shared_ptr<AsyncOperation>&
 void AsyncOperationManager::Tick()
 {
 	OPTICK_EVENT();
-	AssertExpr(Threading::MainThreadDispatcher::Get().IsMainThread());
+	AssertExpr(Threading::IsMainThread());
 
 	m_isTicking = true;
 	{
@@ -134,7 +134,7 @@ void AsyncOperationManager::Tick()
 void AsyncOperationManager::TickIdle(double timeMS)
 {
 	OPTICK_EVENT();
-	AssertExpr(Threading::MainThreadDispatcher::Get().IsMainThread());
+	AssertExpr(Threading::IsMainThread());
 
 	if (m_operations.empty())
 	{

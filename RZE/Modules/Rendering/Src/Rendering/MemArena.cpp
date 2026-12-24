@@ -3,6 +3,7 @@
 #include <Utils/DebugUtils/Debug.h>
 #include <Utils/Memory/MemoryUtils.h>
 #include <Utils/PrimitiveDefs.h>
+#include <Utils/Threading.h>
 
 #include <cstddef>
 #include <cstring>
@@ -105,6 +106,7 @@ namespace Rendering
 
 		void* Alloc(size_t size, size_t alignment)
 		{
+			AssertMsg(Threading::IsMainThread(), "MemArena allocates on the main thread only");
 			// Both buffers come from new[], which aligns for max_align_t, so an aligned offset is an aligned address
 			AssertMsg(alignment <= alignof(std::max_align_t), "MemArena can't align past max_align_t");
 			const size_t alignedPos = MemoryUtils::AlignSize(s_arenaState.curPos, alignment);
@@ -134,6 +136,7 @@ namespace Rendering
 
 		void Cycle()
 		{
+			AssertMsg(Threading::IsMainThread(), "MemArena cycles on the main thread only");
 			if (s_arenaState.overflowAllocsCurrFrame > 0)
 			{
 				RZE_LOG_WARNING_ARGS("Rendering memory arena was full: %zu KB in %zu allocations went to the heap this frame (arena size %zu KB)",

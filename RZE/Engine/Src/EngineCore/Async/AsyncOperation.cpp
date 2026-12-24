@@ -1,7 +1,8 @@
 #include <EngineCore/Async/AsyncOperation.h>
 
-#include <EngineCore/Threading/MainThreadDispatcher.h>
 #include <EngineCore/Threading/JobSystem/JobScheduler.h>
+
+#include <Utils/Threading.h>
 
 #include <algorithm>
 
@@ -123,13 +124,13 @@ void AsyncOperation::PostToMainThread(Threading::Job::Task&& task)
 
 void AsyncOperation::RunPostedTasks()
 {
-	AssertExpr(Threading::MainThreadDispatcher::Get().IsMainThread());
+	AssertExpr(Threading::IsMainThread());
 	m_postedTasks.RunAll();
 }
 
 void AsyncOperation::RunAndClosePostedTasks()
 {
-	AssertExpr(Threading::MainThreadDispatcher::Get().IsMainThread());
+	AssertExpr(Threading::IsMainThread());
 
 	// Until none are left, in case a task posts another
 	for (size_t round = 0; m_postedTasks.RunAll() > 0; ++round)
@@ -150,13 +151,13 @@ void AsyncOperation::DropPostedTasks()
 
 void AsyncOperation::SetOnCompleted(CompletionCallback callback)
 {
-	AssertExpr(Threading::MainThreadDispatcher::Get().IsMainThread());
+	AssertExpr(Threading::IsMainThread());
 	m_onCompleted = callback;
 }
 
 Threading::JobHandle AsyncOperation::PushWorkerJob(Threading::Job::Task task)
 {
-	AssertExpr(Threading::MainThreadDispatcher::Get().IsMainThread());
+	AssertExpr(Threading::IsMainThread());
 
 	Threading::JobHandle handle = Threading::JobScheduler::Get().PushJob(std::move(task), IsBackground() ? Threading::EJobLane::Background : Threading::EJobLane::Foreground);
 	m_outstandingJobs.push_back(handle);

@@ -3,7 +3,8 @@
 #include <EngineCore/Async/AsyncFrameBudget.h>
 #include <EngineCore/Async/AsyncOperation.h>
 #include <EngineCore/Threading/CancellationToken.h>
-#include <EngineCore/Threading/MainThreadDispatcher.h>
+
+#include <Utils/Threading.h>
 
 #include <algorithm>
 
@@ -82,7 +83,7 @@ void AsyncResourceBatch::DiscardPending()
 
 AsyncResourceBatch::Entry* AsyncResourceBatch::BeginRequest(const Filepath& resourcePath)
 {
-	AssertExpr(Threading::MainThreadDispatcher::Get().IsMainThread());
+	AssertExpr(Threading::IsMainThread());
 
 	const std::string resourceKey = ResourceHandler::CreateResourceKey(resourcePath);
 
@@ -198,7 +199,7 @@ void AsyncResourceBatch::EndLoad(Entry& entry)
 void AsyncResourceBatch::Tick(AsyncFrameBudget& budget)
 {
 	OPTICK_EVENT();
-	AssertExpr(Threading::MainThreadDispatcher::Get().IsMainThread());
+	AssertExpr(Threading::IsMainThread());
 
 	PollWaitingEntries();
 	PollCPULoads();

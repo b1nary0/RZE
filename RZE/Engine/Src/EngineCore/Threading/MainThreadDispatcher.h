@@ -19,7 +19,7 @@ namespace Threading
 		}
 
 	public:
-		// Must be called from the main thread; records its thread id.
+		// Opens the queue for posts. The main thread is Threading::SetMainThread's (Utils/Threading.h).
 		void Initialize();
 
 		// Discards anything still pending and rejects further posts, until Initialize().
@@ -33,16 +33,11 @@ namespace Threading
 		// draining (including by the tasks themselves) run on the next Drain().
 		void Drain();
 
-		bool IsMainThread() const;
-
 	private:
 		MainThreadDispatcher() = default;
 
 	private:
 		// Closed while shut down
 		TaskQueue m_tasks;
-		// Guards the thread id
-		mutable std::mutex m_mutex;
-		std::thread::id m_mainThreadID;
 	};
 }

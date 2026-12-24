@@ -5,11 +5,14 @@
 #include <Utils/Memory/MemoryUtils.h>
 #include <Utils/PrimitiveDefs.h>
 
+#include <TestAsserts.h>
+
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <memory>
+#include <thread>
 
 namespace
 {
@@ -197,3 +200,23 @@ TEST_CASE("Arena allocations are zeroed, even where an earlier frame wrote")
 
 	Rendering::MemArena::Shutdown();
 }
+
+#ifdef RZE_ASSERTS_ENABLED
+TEST_CASE("The arena asserts when it's used off the main thread")
+{
+	Rendering::MemArena::InitializeArena(k_arenaSize);
+
+	const U32 assertCount = TestAsserts::CountAsserts([]()
+		{
+			std::thread other([]()
+				{
+					Rendering::MemArena::Alloc(16);
+					Rendering::MemArena::Cycle();
+				});
+			other.join();
+		});
+	CHECK(assertCount == 2);
+
+	Rendering::MemArena::Shutdown();
+}
+#endif

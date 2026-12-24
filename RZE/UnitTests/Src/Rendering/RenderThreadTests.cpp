@@ -10,15 +10,16 @@
 
 #include <Utils/Math/Vector4D.h>
 
+#include <TestAsserts.h>
 #include <TestDevice.h>
 #include <TestWait.h>
 
 #include <memory>
 #include <thread>
 
-// The hand-off between the thread that controls a RenderThread and the render thread itself, on a real device. Each
-// test pushes ReadBackBuffer commands as probes: the render thread fills one in, waiting for the GPU, while it runs the
-// batch that holds it, so a probe that's ready shows its batch ran.
+// The hand-off between the main thread, which controls a RenderThread, and the render thread itself, on a real device.
+// Each test pushes ReadBackBuffer commands as probes: the render thread fills one in, waiting for the GPU, while it runs
+// the batch that holds it, so a probe that's ready shows its batch ran.
 
 namespace
 {
@@ -30,7 +31,7 @@ namespace
 	// Pushes a probe, which is ready once the render thread has run it
 	std::shared_ptr<Rendering::TextureReadback> PushProbe(Rendering::RenderThread& thread)
 	{
-		std::shared_ptr<Rendering::TextureReadback> probe = std::make_shared<Rendering::TextureReadback>();
+		const std::shared_ptr<Rendering::TextureReadback> probe = std::make_shared<Rendering::TextureReadback>();
 		Rendering::RenderCommand_ReadBackBuffer* const command = Rendering::MemArena::AllocType<Rendering::RenderCommand_ReadBackBuffer>();
 		command->result = probe;
 		thread.PushCommand(command);
@@ -95,6 +96,32 @@ TEST_SUITE("Real device")
 		CHECK(readInTask.Width > 0);
 		CHECK(readInTask.Data.size() == static_cast<size_t>(readInTask.Width) * readInTask.Height * 4);
 	}
+
+#ifdef RZE_ASSERTS_ENABLED
+	TEST_CASE("Pushing a command off the main thread asserts")
+	{
+		if (!TestDevice::IsAvailable())
+		{
+			return;
+		}
+		ScopedTestRenderThread fixture;
+		Rendering::RenderThread& thread = fixture.Get();
+
+		// Made on the main thread, so only the push is off it
+		const std::shared_ptr<Rendering::TextureReadback> probe = std::make_shared<Rendering::TextureReadback>();
+		Rendering::RenderCommand_ReadBackBuffer* const command = Rendering::MemArena::AllocType<Rendering::RenderCommand_ReadBackBuffer>();
+		command->result = probe;
+		const U32 assertCount = TestAsserts::CountAsserts([&thread, command]()
+			{
+				std::thread other([&thread, command]() { thread.PushCommand(command); });
+				other.join();
+			});
+		CHECK(assertCount == 1);
+		// The push went ahead, as an assert doesn't stop it, so the command runs with the last batch
+		fixture.Shutdown();
+		CHECK(IsReady(*probe));
+	}
+#endif
 
 	TEST_CASE("Shutdown runs what was pushed since the last signal as one last batch, and destroys its commands")
 	{

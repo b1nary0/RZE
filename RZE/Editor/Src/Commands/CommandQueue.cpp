@@ -2,15 +2,14 @@
 
 #include <UI/Framework/EditorContext.h>
 
-#include <EngineCore/Threading/MainThreadDispatcher.h>
-
 #include <Utils/DebugUtils/Debug.h>
+#include <Utils/Threading.h>
 
 namespace Editor
 {
 	void CommandQueue::Push(std::unique_ptr<EditorCommand> command)
 	{
-		AssertExpr(Threading::MainThreadDispatcher::Get().IsMainThread());
+		AssertExpr(Threading::IsMainThread());
 		AssertNotNull(command);
 
 		m_pending.push_back(std::move(command));
@@ -18,7 +17,7 @@ namespace Editor
 
 	void CommandQueue::Flush(EditorContext& context)
 	{
-		AssertExpr(Threading::MainThreadDispatcher::Get().IsMainThread());
+		AssertExpr(Threading::IsMainThread());
 
 		const SceneEditScope sceneEdit(*this);
 

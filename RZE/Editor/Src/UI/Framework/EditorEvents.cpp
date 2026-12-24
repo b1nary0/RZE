@@ -1,8 +1,7 @@
 #include <UI/Framework/EditorEvents.h>
 
-#include <EngineCore/Threading/MainThreadDispatcher.h>
-
 #include <Utils/DebugUtils/Debug.h>
+#include <Utils/Threading.h>
 
 #include <algorithm>
 
@@ -106,7 +105,7 @@ namespace Editor
 	EventSubscription EditorEvents::Subscribe(size_t eventType, std::function<void(const void*)> listener)
 	{
 		// No main-thread check here: EditorContext's members subscribe while it's constructed, before the engine has
-		// set up MainThreadDispatcher. Publish checks.
+		// set the main thread (Threading::SetMainThread). Publish checks.
 		if (m_listeners->ListenersByType.size() <= eventType)
 		{
 			m_listeners->ListenersByType.resize(eventType + 1);
@@ -119,7 +118,7 @@ namespace Editor
 
 	void EditorEvents::Publish(size_t eventType, const void* event)
 	{
-		AssertExpr(Threading::MainThreadDispatcher::Get().IsMainThread());
+		AssertExpr(Threading::IsMainThread());
 
 		Internal::EventListeners& listeners = *m_listeners;
 		if (listeners.ListenersByType.size() <= eventType)

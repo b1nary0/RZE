@@ -3,7 +3,8 @@
 #include <EngineCore/Async/AsyncOperationManager.h>
 #include <EngineCore/Async/JobAsyncOperation.h>
 #include <EngineCore/Threading/JobSystem/JobScheduler.h>
-#include <EngineCore/Threading/MainThreadDispatcher.h>
+
+#include <Utils/Threading.h>
 
 #include <TestWait.h>
 
@@ -56,7 +57,7 @@ TEST_CASE_FIXTURE(RunningOperations, "A job operation runs its work on a worker,
 	std::atomic<bool> ranOnMainThread{ true };
 	const std::shared_ptr<JobAsyncOperation> operation = MakeOperation([&](AsyncWorkerContext& context)
 		{
-			ranOnMainThread = Threading::MainThreadDispatcher::Get().IsMainThread();
+			ranOnMainThread = Threading::IsMainThread();
 			context.SetProgress(0.4f);
 			context.SetStatusText("Working");
 			return WaitUntil([&release]() { return release.load(); });
@@ -157,7 +158,7 @@ TEST_CASE_FIXTURE(RunningOperations, "Tasks the work posts run on the main threa
 			{
 				context.PostToMainThread(Threading::Job::Task([&, taskIndex]()
 					{
-						if (!Threading::MainThreadDispatcher::Get().IsMainThread())
+						if (!Threading::IsMainThread())
 						{
 							ranOffMainThread = true;
 						}

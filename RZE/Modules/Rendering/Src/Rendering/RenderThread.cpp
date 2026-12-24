@@ -8,6 +8,7 @@
 
 #include <Utils/TimeUtils.h>
 #include <Utils/DebugUtils/Debug.h>
+#include <Utils/Threading.h>
 
 #include <Optick/optick.h>
 
@@ -24,8 +25,8 @@ namespace Rendering
 	void RenderThread::Initialize(void* windowHandle, const GFXDeviceOptions& deviceOptions)
 	{
 		AssertNotNull(windowHandle);
+		AssertMsg(Threading::IsMainThread(), "RenderThread::Initialize must run on the main thread");
 
-		m_controllingThreadID = std::this_thread::get_id();
 		m_windowHandle = windowHandle;
 		// A Shutdown leaves both set, and the new thread would end on its first pass. Before it starts, nothing else
 		// reads them.
@@ -83,8 +84,7 @@ namespace Rendering
 
 	void RenderThread::Shutdown()
 	{
-		AssertMsg(std::this_thread::get_id() == m_controllingThreadID,
-			"Shutdown must run on the thread that called Initialize");
+		AssertMsg(Threading::IsMainThread(), "RenderThread::Shutdown must run on the main thread");
 		// What was pushed since the last frame, such as the releases of shaders the scene and the render stages let go of
 		// while shutting down, runs as one last batch. Left in the queue, those commands would never run or be destroyed,
 		// and the handles they hold would keep their GPU objects alive.
@@ -122,8 +122,7 @@ namespace Rendering
 	void RenderThread::RunWhileIdle(std::function<void()> func)
 	{
 		// From another thread, a task could be pending when Shutdown's signal arrives, and Update would never run it
-		AssertMsg(std::this_thread::get_id() == m_controllingThreadID,
-			"RunWhileIdle must run on the thread that called Initialize");
+		AssertMsg(Threading::IsMainThread(), "RenderThread::RunWhileIdle must run on the main thread");
 
 		std::unique_lock waitlock(m_updateMutex);
 		m_updateCondition.wait(waitlock, [this]() { return m_processSignal == false && !m_idleTask; });
@@ -193,6 +192,8 @@ namespace Rendering
 	void RenderThread::PushCommand(RenderCommand* command)
 	{
 		AssertNotNull(command);
+		// The producer queue has no lock: SignalProcess swaps it on this thread
+		AssertMsg(Threading::IsMainThread(), "Render commands are pushed on the main thread only");
 		m_producerQueue.push_back(command);
 	}
 
@@ -431,6 +432,7 @@ namespace Rendering
 
 	void RenderThread::SignalProcess()
 	{
+		AssertMsg(Threading::IsMainThread(), "RenderThread::SignalProcess must run on the main thread");
 		{
 			OPTICK_EVENT("Wait | RenderThread::SignalProcess");
 			std::unique_lock waitlock(m_updateMutex);

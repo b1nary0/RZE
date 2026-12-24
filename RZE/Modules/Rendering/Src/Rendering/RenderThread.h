@@ -64,11 +64,12 @@ namespace Rendering
 		RenderThread();
 
 	public:
-		// The thread that calls Initialize controls this one: Shutdown and RunWhileIdle must be called from it. Initialize
-		// can run again after Shutdown, with a new device.
+		// The main thread (Threading::IsMainThread) controls this one: Initialize, Shutdown, RunWhileIdle, PushCommand and
+		// SignalProcess run only there. Initialize can run again after Shutdown, with a new device.
 		void Initialize(void* windowHandle, const GFXDeviceOptions& deviceOptions);
 		void Shutdown();
 
+		// Main thread only, like MemArena, which the command is made in
 		void PushCommand(RenderCommand* command);
 
 		// Hands the commands pushed since the last call to the render thread. Waits for it to finish the previous batch,
@@ -85,7 +86,7 @@ namespace Rendering
 
 		// Blocks until the render thread has finished processing its queue, then has the render thread run func, and
 		// returns once it has. For the rare work that needs the device between frames: it runs where the device is
-		// attached, with nothing else using it. Only from the controlling thread.
+		// attached, with nothing else using it. Only from the main thread.
 		void RunWhileIdle(std::function<void()> func);
 
 		// The device, for making resources (its Create functions), which is safe from the main thread
@@ -202,9 +203,8 @@ namespace Rendering
 		std::unique_ptr<IImGuiRenderer> m_imguiRenderer;
 
 		std::thread m_thread;
-		// The thread that called Initialize. Update relies on Shutdown and RunWhileIdle both running on it, so an idle
-		// task is never pending when the shutdown signal arrives.
-		std::thread::id m_controllingThreadID;
+		// Update relies on Shutdown and RunWhileIdle both running on the main thread, so an idle task is never pending
+		// when the shutdown signal arrives
 		std::mutex m_updateMutex;
 
 		std::condition_variable m_updateCondition;

@@ -2,6 +2,8 @@
 
 #include <EngineCore/Threading/MainThreadDispatcher.h>
 
+#include <Utils/Threading.h>
+
 #include <atomic>
 #include <mutex>
 #include <thread>
@@ -81,7 +83,7 @@ TEST_CASE_FIXTURE(ClearDispatcher, "Tasks posted from several threads each run o
 				{
 					Dispatcher.Post(Threading::Job::Task([&, threadIndex, postIndex]()
 						{
-							if (!Dispatcher.IsMainThread())
+							if (!Threading::IsMainThread())
 							{
 								ranOffMainThread = true;
 							}
@@ -126,14 +128,4 @@ TEST_CASE_FIXTURE(ClearDispatcher, "ShutDown drops pending tasks and ignores pos
 	Dispatcher.Post(Threading::Job::Task([&ranCount]() { ++ranCount; }));
 	Dispatcher.Drain();
 	CHECK(ranCount == 1);
-}
-
-TEST_CASE_FIXTURE(ClearDispatcher, "IsMainThread is true only on the thread that initialized the dispatcher")
-{
-	CHECK(Dispatcher.IsMainThread());
-
-	bool isMainThreadElsewhere = true;
-	std::thread other([this, &isMainThreadElsewhere]() { isMainThreadElsewhere = Dispatcher.IsMainThread(); });
-	other.join();
-	CHECK_FALSE(isMainThreadElsewhere);
 }
