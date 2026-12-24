@@ -12,6 +12,7 @@
 
 #include <Utils/DebugUtils/DebugConfig.h>
 #include <Utils/PrimitiveDefs.h>
+#include <Utils/Memory/MemArena.h>
 #include <Utils/Platform/Filepath.h>
 
 #include <memory>
@@ -31,6 +32,18 @@ namespace Rendering
 	struct TexelReadback;
 	struct TextureReadback;
 	struct ViewportParams;
+
+	// How much memory each frame's render commands and their data take up in the command arena
+	struct CommandArenaStats
+	{
+		// How much a frame can use before the rest comes from the heap
+		size_t SizeBytes = 0;
+		// How much the last frame handed to the render thread used. This can be more than SizeBytes because it includes
+		// what came from the heap. The same goes for PeakBytes.
+		size_t LastFrameBytes = 0;
+		// The most a frame has used since Initialize
+		size_t PeakBytes = 0;
+	};
 
 	// All static: the render thread and the UI's frame data are shared by the whole process
 	class Renderer
@@ -65,6 +78,8 @@ namespace Rendering
 		// Hands what's been recorded so far (e.g. uploads) to the render thread with no frame and no present, such as
 		// while loading before the window shows. Like DevicePresent, returns once the render thread has taken it.
 		static void Submit();
+		// For display, e.g. in the Editor's status bar. Main thread only.
+		static CommandArenaStats GetCommandArenaStats();
 
 		static void HandleWindowResize(const Vector2D& newSize);
 
@@ -98,10 +113,12 @@ namespace Rendering
 		static void KeepTextureForUI(const TextureBuffer2DHandle& texture);
 
 	public:
-		static VertexBufferHandle CreateVertexBuffer(const void* data, size_t dataTypeSize, size_t count, U32 stride);
+		// Uploads vertices. The render thread frees them once it has made the buffer.
+		static VertexBufferHandle CreateVertexBuffer(std::vector<float>&& vertices, U32 stride);
 		// Created empty; contents are written with UpdateVertexBuffer()
 		static VertexBufferHandle CreateDynamicVertexBuffer(size_t capacityBytes, U32 stride);
-		static IndexBufferHandle CreateIndexBuffer(const void* data, size_t dataTypeSize, size_t count);
+		// Uploads indices. The render thread frees them once it has made the buffer.
+		static IndexBufferHandle CreateIndexBuffer(std::vector<U32>&& indices);
 		static ConstantBufferHandle CreateConstantBuffer(void* data, size_t dataTypeSize, U32 alignment, size_t count);
 		// Without contents, e.g. a render target
 		static TextureBuffer2DHandle CreateTextureBuffer2D(const GFXTextureBufferParams& params);
@@ -215,6 +232,15 @@ namespace Rendering
 		static void Dispatch(U32 groupsX, U32 groupsY = 1, U32 groupsZ = 1);
 
 	private:
+		// Makes a command in the producer arena. The render thread destroys it after running it.
+		template <typename TCommand>
+		static TCommand* AllocateCommand();
+		// Copies size bytes of data into the producer arena and pads the copy with zeroes up to paddedSize. The copy lasts
+		// as long as the frame's commands. Returns nullptr if data is nullptr.
+		static void* CopyToCommandData(const void* data, size_t size, size_t paddedSize);
+		// Hands what was recorded to the render thread, then swaps the arenas for the next frame's
+		static void SubmitCommands();
+
 #ifdef RZE_RENDER_STATS
 		// Counts a bind of one of the slots StateTracker tracks, and whether it repeats what the slot had. Every set call
 		// makes it through RZE_COUNT_STATE_BIND (Renderer.cpp). object is what's bound (nullptr for an unset), related and
@@ -225,6 +251,10 @@ namespace Rendering
 
 	private:
 		static RenderThread m_renderThread;
+		// The producer arena holds the commands being recorded. The consumer arena holds the batch the render thread is
+		// running, so it's only reset once that batch is done (SubmitCommands). Main thread only.
+		static MemArena m_producerArena;
+		static MemArena m_consumerArena;
 		// The last UI frame's copy of ImGui's draw data, drawn again until ImGui begins a new frame
 		static std::shared_ptr<UIFrameData> m_uiFrameData;
 		// ImGui's frame count when m_uiFrameData was copied

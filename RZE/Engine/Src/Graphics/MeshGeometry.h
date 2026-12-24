@@ -48,8 +48,8 @@ public:
 	// indices: nothing reads them once they're uploaded. The bounds stay. Main thread only.
 	void AllocateData();
 	// As above, using vertex data already laid out by BuildInterleavedVertexData and depth data from BuildDepthData
-	// (e.g. prepared on a worker thread).
-	void AllocateData(const std::vector<float>& interleavedVertexData, const DepthData& depthData);
+	// (e.g. prepared on a worker thread). The uploads own the data from here, so nothing is copied.
+	void AllocateData(std::vector<float>&& interleavedVertexData, DepthData&& depthData);
 
 	// Converts vertices into the layout the vertex shader expects. Pure CPU work; safe on any thread.
 	static std::vector<float> BuildInterleavedVertexData(const std::vector<MeshVertex>& vertices);

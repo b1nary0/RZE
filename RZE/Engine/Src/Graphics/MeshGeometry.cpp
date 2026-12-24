@@ -8,6 +8,8 @@
 
 #include <Utils/Math/Math.h>
 
+#include <utility>
+
 namespace
 {
 	struct TempDataLayoutStructure
@@ -45,7 +47,7 @@ void MeshGeometry::AllocateData()
 	AllocateData(BuildInterleavedVertexData(m_vertices), BuildDepthData(m_vertices, m_indices));
 }
 
-void MeshGeometry::AllocateData(const std::vector<float>& interleavedVertexData, const DepthData& depthData)
+void MeshGeometry::AllocateData(std::vector<float>&& interleavedVertexData, DepthData&& depthData)
 {
 	AssertExpr(m_vertexBuffer == nullptr);
 	AssertExpr(m_indexBuffer == nullptr);
@@ -56,20 +58,19 @@ void MeshGeometry::AllocateData(const std::vector<float>& interleavedVertexData,
 	CalculateBounds();
 
 	m_vertexBuffer = std::make_shared<VertexBuffer>();
-	m_vertexBuffer->Initialize(interleavedVertexData, sizeof(TempDataLayoutStructure));
+	m_vertexBuffer->Initialize(std::move(interleavedVertexData), sizeof(TempDataLayoutStructure));
 
 	m_indexBuffer = std::make_shared<IndexBuffer>();
-	m_indexBuffer->Initialize(m_indices);
+	m_indexBuffer->Initialize(std::move(m_indices));
 
 	m_depthVertexBuffer = std::make_shared<VertexBuffer>();
-	m_depthVertexBuffer->Initialize(depthData.Positions, sizeof(float) * k_depthPositionFloats);
+	m_depthVertexBuffer->Initialize(std::move(depthData.Positions), sizeof(float) * k_depthPositionFloats);
 
 	m_depthIndexBuffer = std::make_shared<IndexBuffer>();
-	m_depthIndexBuffer->Initialize(depthData.Indices);
+	m_depthIndexBuffer->Initialize(std::move(depthData.Indices));
 
-	// The uploads took their own copies. Swapped with empty vectors, since clear() keeps the memory.
+	// Not needed any more: the upload has its own version of them. The swap frees the memory, which clear() would keep.
 	std::vector<MeshVertex>().swap(m_vertices);
-	std::vector<U32>().swap(m_indices);
 }
 
 std::vector<float> MeshGeometry::BuildInterleavedVertexData(const std::vector<MeshVertex>& vertices)

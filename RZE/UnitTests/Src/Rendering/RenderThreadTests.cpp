@@ -1,6 +1,6 @@
 #include <doctest/doctest.h>
 
-#include <Rendering/MemArena.h>
+#include <Rendering/BufferHandle.h>
 #include <Rendering/RenderCommand.h>
 #include <Rendering/RenderThread.h>
 #include <Rendering/Renderer.h>
@@ -16,6 +16,8 @@
 
 #include <memory>
 #include <thread>
+#include <utility>
+#include <vector>
 
 // The hand-off between the main thread, which controls a RenderThread, and the render thread itself, on a real device.
 // Each test pushes ReadBackBuffer commands as probes: the render thread fills one in, waiting for the GPU, while it runs
@@ -29,12 +31,12 @@ namespace
 	}
 
 	// Pushes a probe, which is ready once the render thread has run it
-	std::shared_ptr<Rendering::TextureReadback> PushProbe(Rendering::RenderThread& thread)
+	std::shared_ptr<Rendering::TextureReadback> PushProbe(ScopedTestRenderThread& fixture)
 	{
 		const std::shared_ptr<Rendering::TextureReadback> probe = std::make_shared<Rendering::TextureReadback>();
-		Rendering::RenderCommand_ReadBackBuffer* const command = Rendering::MemArena::AllocType<Rendering::RenderCommand_ReadBackBuffer>();
+		Rendering::RenderCommand_ReadBackBuffer* const command = fixture.GetArena().AllocType<Rendering::RenderCommand_ReadBackBuffer>();
 		command->result = probe;
-		thread.PushCommand(command);
+		fixture.Get().PushCommand(command);
 		return probe;
 	}
 }
@@ -50,10 +52,10 @@ TEST_SUITE("Real device")
 		ScopedTestRenderThread fixture;
 		Rendering::RenderThread& thread = fixture.Get();
 
-		const std::shared_ptr<Rendering::TextureReadback> first = PushProbe(thread);
+		const std::shared_ptr<Rendering::TextureReadback> first = PushProbe(fixture);
 		CHECK_FALSE(IsReady(*first));
 		thread.SignalProcess();
-		const std::shared_ptr<Rendering::TextureReadback> second = PushProbe(thread);
+		const std::shared_ptr<Rendering::TextureReadback> second = PushProbe(fixture);
 		REQUIRE(WaitUntil([&first]() { return IsReady(*first); }));
 		// The render thread is idle now, and second waits for the next signal
 		CHECK_FALSE(IsReady(*second));
@@ -75,7 +77,7 @@ TEST_SUITE("Real device")
 		ScopedTestRenderThread fixture;
 		Rendering::RenderThread& thread = fixture.Get();
 
-		const std::shared_ptr<Rendering::TextureReadback> inFlight = PushProbe(thread);
+		const std::shared_ptr<Rendering::TextureReadback> inFlight = PushProbe(fixture);
 		thread.SignalProcess();
 
 		std::thread::id ranOn;
@@ -109,7 +111,7 @@ TEST_SUITE("Real device")
 
 		// Made on the main thread, so only the push is off it
 		const std::shared_ptr<Rendering::TextureReadback> probe = std::make_shared<Rendering::TextureReadback>();
-		Rendering::RenderCommand_ReadBackBuffer* const command = Rendering::MemArena::AllocType<Rendering::RenderCommand_ReadBackBuffer>();
+		Rendering::RenderCommand_ReadBackBuffer* const command = fixture.GetArena().AllocType<Rendering::RenderCommand_ReadBackBuffer>();
 		command->result = probe;
 		const U32 assertCount = TestAsserts::CountAsserts([&thread, command]()
 			{
@@ -132,9 +134,9 @@ TEST_SUITE("Real device")
 		ScopedTestRenderThread fixture;
 		Rendering::RenderThread& thread = fixture.Get();
 
-		const std::shared_ptr<Rendering::TextureReadback> handedOver = PushProbe(thread);
+		const std::shared_ptr<Rendering::TextureReadback> handedOver = PushProbe(fixture);
 		thread.SignalProcess();
-		const std::shared_ptr<Rendering::TextureReadback> neverSignalled = PushProbe(thread);
+		const std::shared_ptr<Rendering::TextureReadback> neverSignalled = PushProbe(fixture);
 
 		fixture.Shutdown();
 		CHECK(IsReady(*handedOver));
@@ -142,6 +144,57 @@ TEST_SUITE("Real device")
 		// The commands held the other references
 		CHECK(handedOver.use_count() == 1);
 		CHECK(neverSignalled.use_count() == 1);
+	}
+
+#ifdef RZE_ASSERTS_ENABLED
+	TEST_CASE("The Renderer asserts when it's used off the main thread")
+	{
+		if (!TestDevice::IsAvailable())
+		{
+			return;
+		}
+		ScopedTestRenderer renderer;
+
+		const U32 assertCount = TestAsserts::CountAsserts([]()
+			{
+				std::thread other([]()
+					{
+						Rendering::Renderer::SetSyncInterval(0);
+						Rendering::Renderer::Submit();
+					});
+				other.join();
+			});
+		// One each for making the command, pushing it, submitting and signalling
+		CHECK(assertCount == 4);
+	}
+#endif
+
+	TEST_CASE("What a mesh's buffers are made from is moved to the upload, not copied into the command arena")
+	{
+		if (!TestDevice::IsAvailable())
+		{
+			return;
+		}
+		ScopedTestRenderer renderer;
+		constexpr size_t k_count = 1024 * 1024;
+
+		std::vector<float> vertices(k_count, 1.0f);
+		std::vector<U32> indices(k_count, 0);
+		const Rendering::VertexBufferHandle vertexBuffer = Rendering::Renderer::CreateVertexBuffer(std::move(vertices), 3 * sizeof(float));
+		const Rendering::IndexBufferHandle indexBuffer = Rendering::Renderer::CreateIndexBuffer(std::move(indices));
+		CHECK(vertices.empty());
+		CHECK(indices.empty());
+		Rendering::Renderer::Submit();
+
+		const Rendering::CommandArenaStats stats = Rendering::Renderer::GetCommandArenaStats();
+		CHECK(stats.LastFrameBytes > 0);
+		CHECK(stats.LastFrameBytes < 1024);
+		CHECK(stats.PeakBytes >= stats.LastFrameBytes);
+
+		// Returns once the render thread has made them
+		Rendering::Renderer::Submit();
+		CHECK(Rendering::Renderer::GetCommandArenaStats().LastFrameBytes == 0);
+		CHECK(Rendering::Renderer::GetCommandArenaStats().PeakBytes == stats.PeakBytes);
 	}
 
 	TEST_CASE("The Renderer starts again after Shutdown, with a device that works")

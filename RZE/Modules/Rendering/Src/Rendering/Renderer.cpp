@@ -1,6 +1,8 @@
 #include <Rendering/Renderer.h>
 
 #include <Utils/HashUtils.h>
+#include <Utils/Threading.h>
+#include <Utils/DebugUtils/Debug.h>
 #include <Utils/Math/Vector2D.h>
 #include <Utils/Math/Vector4D.h>
 #include <Utils/Memory/MemoryUtils.h>
@@ -8,7 +10,6 @@
 
 #include <Rendering/RenderCommand.h>
 #include <Rendering/StateTracker.h>
-#include <Rendering/MemArena.h>
 #include <Rendering/UIFrameData.h>
 
 #include <Rendering/Driver/GFXDevice.h>
@@ -17,15 +18,20 @@
 
 #include <imgui/imgui.h>
 
-// Each of the arena's two buffers. A frame that needs more spills to the heap (MemArena::Alloc), but it also caps one
-// asset load step: AsyncFrameBudget::CanEverAfford fails a step needing more than this less 8 MB, and a mesh step
-// copies a whole submesh in. In 2026-11 frames peaked at 12 MB (Sponza loading) and the largest step was 29 MB
-// (Mountain). Windows commits all of it up front, and the Debug CRT writes to all of it, so it isn't larger.
-#define MEM_ARENA_SIZE MemoryUtils::Megabytes(256)
+#include <algorithm>
+#include <cstring>
+#include <utility>
 
 namespace Rendering
 {
+	// The size of each command arena. Commands and per-frame data (constants, instances) go in it. Mesh and texture data
+	// doesn't. In 2026-12, frames used under 2 MB in the project's scenes and 54 MB with 100,000 objects
+	// (Tools/StressScene). It isn't larger because Windows commits all of it up front.
+	static const size_t k_commandArenaSize = MemoryUtils::Megabytes(64);
+
 	RenderThread Renderer::m_renderThread;
+	MemArena Renderer::m_producerArena;
+	MemArena Renderer::m_consumerArena;
 	std::shared_ptr<UIFrameData> Renderer::m_uiFrameData;
 	int Renderer::m_uiFrameNumber = -1;
 	std::vector<TextureBuffer2DHandle> Renderer::m_uiTextures;
@@ -49,22 +55,42 @@ namespace Rendering
 #define RZE_COUNT_DRAW(instances) do {} while (0)
 #endif
 
-	inline void* AllocateCommandData(void* src, size_t dataTypeSize, size_t count)
+	template <typename TCommand>
+	TCommand* Renderer::AllocateCommand()
 	{
-		if (src == nullptr)
+		AssertMsg(Threading::IsMainThread(), "Render commands are made on the main thread only");
+		return m_producerArena.AllocType<TCommand>();
+	}
+
+	void* Renderer::CopyToCommandData(const void* data, size_t size, size_t paddedSize)
+	{
+		AssertMsg(Threading::IsMainThread(), "Render command data is made on the main thread only");
+		AssertExpr(size <= paddedSize);
+		if (data == nullptr)
 		{
-			return src;
+			return nullptr;
 		}
 
-		void* dst = MemArena::Alloc(dataTypeSize * count);
-		memcpy(dst, src, dataTypeSize * count);
+		// Alloc zeroes the memory, so the padding is already zero
+		void* const copy = m_producerArena.Alloc(paddedSize);
+		memcpy(copy, data, size);
+		return copy;
+	}
 
-		return dst;
+	void Renderer::SubmitCommands()
+	{
+		AssertMsg(Threading::IsMainThread(), "Render commands are submitted on the main thread only");
+		// Waits for the previous batch to finish. That batch was in the consumer arena, which can then be reset.
+		m_renderThread.SignalProcess();
+
+		std::swap(m_producerArena, m_consumerArena);
+		m_producerArena.Reset();
 	}
 
 	void Renderer::Initialize(void* windowHandle, const GFXDeviceOptions& deviceOptions)
 	{
-		MemArena::InitializeArena(MEM_ARENA_SIZE);
+		m_producerArena = MemArena("Render command arena", k_commandArenaSize);
+		m_consumerArena = MemArena("Render command arena", k_commandArenaSize);
 
 		m_renderThread.Initialize(windowHandle, deviceOptions);
 	}
@@ -76,12 +102,14 @@ namespace Rendering
 		m_uiTextures.clear();
 		m_renderThread.Shutdown();
 
-		MemArena::Shutdown();
+		// The render thread has run its last batch, so nothing uses these any more
+		m_producerArena = MemArena();
+		m_consumerArena = MemArena();
 	}
 
 	void Renderer::BeginFrame(const char* frameName)
 	{
-		RenderCommand_BeginFrame* command = MemArena::AllocType<RenderCommand_BeginFrame>();
+		RenderCommand_BeginFrame* command = AllocateCommand<RenderCommand_BeginFrame>();
 		command->frameName = frameName;
 
 		m_renderThread.PushCommand(command);
@@ -89,13 +117,13 @@ namespace Rendering
 
 	void Renderer::EndFrame()
 	{
-		RenderCommand_EndFrame* command = MemArena::AllocType<RenderCommand_EndFrame>();
+		RenderCommand_EndFrame* command = AllocateCommand<RenderCommand_EndFrame>();
 		m_renderThread.PushCommand(command);
 	}
 
 	void Renderer::Begin(const char* drawSetName)
 	{
-		RenderCommand_Begin* command = MemArena::AllocType<RenderCommand_Begin>();
+		RenderCommand_Begin* command = AllocateCommand<RenderCommand_Begin>();
 		command->drawSetName = drawSetName;
 
 		m_renderThread.PushCommand(command);
@@ -107,7 +135,7 @@ namespace Rendering
 
 	void Renderer::End()
 	{
-		RenderCommand_End* command = MemArena::AllocType<RenderCommand_End>();
+		RenderCommand_End* command = AllocateCommand<RenderCommand_End>();
 
 		m_renderThread.PushCommand(command);
 	}
@@ -115,7 +143,7 @@ namespace Rendering
 #ifdef RZE_RENDER_STATS
 	void Renderer::BeginGPUScope(U32 id)
 	{
-		RenderCommand_BeginGPUScope* command = MemArena::AllocType<RenderCommand_BeginGPUScope>();
+		RenderCommand_BeginGPUScope* command = AllocateCommand<RenderCommand_BeginGPUScope>();
 		command->id = id;
 
 		m_renderThread.PushCommand(command);
@@ -123,7 +151,7 @@ namespace Rendering
 
 	void Renderer::EndGPUScope()
 	{
-		RenderCommand_EndGPUScope* command = MemArena::AllocType<RenderCommand_EndGPUScope>();
+		RenderCommand_EndGPUScope* command = AllocateCommand<RenderCommand_EndGPUScope>();
 
 		m_renderThread.PushCommand(command);
 	}
@@ -134,27 +162,35 @@ namespace Rendering
 		// After everything this frame draws, and before Present, which may discard the back buffer (flip model)
 		for (const std::shared_ptr<TextureReadback>& readback : m_backBufferReadbacks)
 		{
-			RenderCommand_ReadBackBuffer* readCommand = MemArena::AllocType<RenderCommand_ReadBackBuffer>();
+			RenderCommand_ReadBackBuffer* readCommand = AllocateCommand<RenderCommand_ReadBackBuffer>();
 			readCommand->result = readback;
 			m_renderThread.PushCommand(readCommand);
 		}
 		m_backBufferReadbacks.clear();
 
-		RenderCommand_DevicePresent* command = MemArena::AllocType<RenderCommand_DevicePresent>();
+		RenderCommand_DevicePresent* command = AllocateCommand<RenderCommand_DevicePresent>();
 		m_renderThread.PushCommand(command);
 
-		// Returns once the render thread has finished the previous frame and taken this one
-		m_renderThread.SignalProcess();
+		SubmitCommands();
 	}
 
 	void Renderer::Submit()
 	{
-		m_renderThread.SignalProcess();
+		SubmitCommands();
+	}
+
+	CommandArenaStats Renderer::GetCommandArenaStats()
+	{
+		CommandArenaStats stats;
+		stats.SizeBytes = m_consumerArena.GetSize();
+		stats.LastFrameBytes = m_consumerArena.GetUsedBytes();
+		stats.PeakBytes = std::max(m_producerArena.GetPeakBytes(), m_consumerArena.GetPeakBytes());
+		return stats;
 	}
 
 	void Renderer::SetSyncInterval(U32 interval)
 	{
-		RenderCommand_SetSyncInterval* command = MemArena::AllocType<RenderCommand_SetSyncInterval>();
+		RenderCommand_SetSyncInterval* command = AllocateCommand<RenderCommand_SetSyncInterval>();
 		command->interval = interval;
 
 		m_renderThread.PushCommand(command);
@@ -163,7 +199,7 @@ namespace Rendering
 #ifdef RZE_RENDER_STATS
 	void Renderer::SetGPUStatistics(bool count)
 	{
-		RenderCommand_SetGPUStatistics* command = MemArena::AllocType<RenderCommand_SetGPUStatistics>();
+		RenderCommand_SetGPUStatistics* command = AllocateCommand<RenderCommand_SetGPUStatistics>();
 		command->count = count;
 
 		m_renderThread.PushCommand(command);
@@ -191,7 +227,7 @@ namespace Rendering
 
 	void Renderer::HandleWindowResize(const Vector2D& newSize)
 	{
-		RenderCommand_HandleWindowResize* command = MemArena::AllocType<RenderCommand_HandleWindowResize>();
+		RenderCommand_HandleWindowResize* command = AllocateCommand<RenderCommand_HandleWindowResize>();
 		command->size = newSize;
 
 		m_renderThread.PushCommand(command);
@@ -243,7 +279,7 @@ namespace Rendering
 			m_uiFrameNumber = ImGui::GetFrameCount();
 		}
 
-		RenderCommand_ImGuiRender* command = MemArena::AllocType<RenderCommand_ImGuiRender>();
+		RenderCommand_ImGuiRender* command = AllocateCommand<RenderCommand_ImGuiRender>();
 		command->uiFrameData = m_uiFrameData;
 
 		m_renderThread.PushCommand(command);
@@ -264,18 +300,15 @@ namespace Rendering
 		m_uiTextures.push_back(texture);
 	}
 
-	VertexBufferHandle Renderer::CreateVertexBuffer(const void* data, size_t dataTypeSize, size_t count, U32 stride)
+	VertexBufferHandle Renderer::CreateVertexBuffer(std::vector<float>&& vertices, U32 stride)
 	{
-		RenderCommand_CreateVertexBuffer* command = MemArena::AllocType<RenderCommand_CreateVertexBuffer>();
+		RenderCommand_CreateVertexBuffer* command = AllocateCommand<RenderCommand_CreateVertexBuffer>();
 
 		command->bufferPtr = m_renderThread.GetDevice().CreateVertexBuffer();
-		command->count = count;
-		command->dataTypeSize = dataTypeSize;
+		command->capacityBytes = vertices.size() * sizeof(float);
 		command->stride = stride;
+		command->vertices = std::move(vertices);
 
-		// Copied into the command, so the caller's data can go once this returns
-		command->data = AllocateCommandData(const_cast<void*>(data), dataTypeSize, count);
-		
 		m_renderThread.PushCommand(command);
 
 		return VertexBufferHandle(command->bufferPtr);
@@ -283,11 +316,10 @@ namespace Rendering
 
 	VertexBufferHandle Renderer::CreateDynamicVertexBuffer(size_t capacityBytes, U32 stride)
 	{
-		RenderCommand_CreateVertexBuffer* command = MemArena::AllocType<RenderCommand_CreateVertexBuffer>();
+		RenderCommand_CreateVertexBuffer* command = AllocateCommand<RenderCommand_CreateVertexBuffer>();
 
 		command->bufferPtr = m_renderThread.GetDevice().CreateVertexBuffer();
-		command->count = capacityBytes;
-		command->dataTypeSize = 1;
+		command->capacityBytes = capacityBytes;
 		command->stride = stride;
 		command->isDynamic = true;
 
@@ -298,23 +330,19 @@ namespace Rendering
 
 	void Renderer::UpdateVertexBuffer(const VertexBufferHandle& buffer, const void* data, size_t size)
 	{
-		RenderCommand_UpdateVertexBuffer* command = MemArena::AllocType<RenderCommand_UpdateVertexBuffer>();
+		RenderCommand_UpdateVertexBuffer* command = AllocateCommand<RenderCommand_UpdateVertexBuffer>();
 		command->bufferHandle = buffer;
 		command->size = size;
-		command->data = AllocateCommandData(const_cast<void*>(data), size, 1);
+		command->data = CopyToCommandData(data, size, size);
 
 		m_renderThread.PushCommand(command);
 	}
 
-	IndexBufferHandle Renderer::CreateIndexBuffer(const void* data, size_t dataTypeSize, size_t count)
+	IndexBufferHandle Renderer::CreateIndexBuffer(std::vector<U32>&& indices)
 	{
-		RenderCommand_CreateIndexBuffer* command = MemArena::AllocType<RenderCommand_CreateIndexBuffer>();
+		RenderCommand_CreateIndexBuffer* command = AllocateCommand<RenderCommand_CreateIndexBuffer>();
 		command->bufferPtr = m_renderThread.GetDevice().CreateIndexBuffer();
-		command->dataTypeSize = dataTypeSize;
-		command->count = count;
-
-		// Copied into the command, so the caller's data can go once this returns
-		command->data = AllocateCommandData(const_cast<void*>(data), dataTypeSize, count);
+		command->indices = std::move(indices);
 
 		m_renderThread.PushCommand(command);
 
@@ -323,10 +351,10 @@ namespace Rendering
 
 	ConstantBufferHandle Renderer::CreateConstantBuffer(void* data, size_t dataTypeSize, U32 alignment, size_t count)
 	{
-		RenderCommand_CreateConstantBuffer* command = MemArena::AllocType<RenderCommand_CreateConstantBuffer>();
+		RenderCommand_CreateConstantBuffer* command = AllocateCommand<RenderCommand_CreateConstantBuffer>();
 		command->bufferPtr = m_renderThread.GetDevice().CreateConstantBuffer(alignment);
 		command->count = count;
-		command->data = AllocateCommandData(data, dataTypeSize, count);
+		command->data = CopyToCommandData(data, dataTypeSize * count, dataTypeSize * count);
 		command->dataTypeSize = dataTypeSize;
 
 		m_renderThread.PushCommand(command);
@@ -341,7 +369,7 @@ namespace Rendering
 
 	TextureBuffer2DHandle Renderer::CreateTextureBuffer2D(TexelBuffer&& texels, const GFXTextureBufferParams& params)
 	{
-		RenderCommand_CreateTextureBuffer2D* command = MemArena::AllocType<RenderCommand_CreateTextureBuffer2D>();
+		RenderCommand_CreateTextureBuffer2D* command = AllocateCommand<RenderCommand_CreateTextureBuffer2D>();
 		command->bufferPtr = m_renderThread.GetDevice().CreateTextureBuffer2D();
 		command->texels = std::move(texels);
 		command->params = params;
@@ -353,7 +381,7 @@ namespace Rendering
 
 	VertexShaderHandle Renderer::CreateVertexShader(const Filepath& filePath, const ShaderInputLayout& inputLayout)
 	{
-		RenderCommand_CreateVertexShader* command = MemArena::AllocType<RenderCommand_CreateVertexShader>();
+		RenderCommand_CreateVertexShader* command = AllocateCommand<RenderCommand_CreateVertexShader>();
 		command->bufferPtr = m_renderThread.GetDevice().CreateVertexShader();
 		command->shaderInputLayout = inputLayout;
 		command->filepath = filePath;
@@ -365,7 +393,7 @@ namespace Rendering
 
 	PixelShaderHandle Renderer::CreatePixelShader(const Filepath& filePath)
 	{
-		RenderCommand_CreatePixelShader* command = MemArena::AllocType<RenderCommand_CreatePixelShader>();
+		RenderCommand_CreatePixelShader* command = AllocateCommand<RenderCommand_CreatePixelShader>();
 		command->bufferPtr = m_renderThread.GetDevice().CreatePixelShader();
 		command->filepath = filePath;
 
@@ -376,7 +404,7 @@ namespace Rendering
 
 	ComputeShaderHandle Renderer::CreateComputeShader(const Filepath& filePath)
 	{
-		RenderCommand_CreateComputeShader* command = MemArena::AllocType<RenderCommand_CreateComputeShader>();
+		RenderCommand_CreateComputeShader* command = AllocateCommand<RenderCommand_CreateComputeShader>();
 		command->bufferPtr = m_renderThread.GetDevice().CreateComputeShader();
 		command->filepath = filePath;
 
@@ -404,18 +432,18 @@ namespace Rendering
 
 	void Renderer::InternalUploadDataToBuffer(const ConstantBufferHandle& buffer, const void* data, size_t dataSize)
 	{
-		RenderCommand_UploadDataToBuffer* command = MemArena::AllocType<RenderCommand_UploadDataToBuffer>();
+		RenderCommand_UploadDataToBuffer* command = AllocateCommand<RenderCommand_UploadDataToBuffer>();
 		command->bufferHandle = buffer;
 
-		const size_t alignedSize = MemoryUtils::AlignSize(dataSize, buffer.m_buffer->GetAlignment());
-		command->data = AllocateCommandData(const_cast<void*>(data), alignedSize, 1);
+		// UpdateData reads the buffer's whole size, padding included
+		command->data = CopyToCommandData(data, dataSize, MemoryUtils::AlignSize(dataSize, buffer.m_buffer->GetAlignment()));
 
 		m_renderThread.PushCommand(command);
 	}
 
 	void Renderer::ReleaseVertexShader(VertexShaderHandle& shaderHandle)
 	{
-		RenderCommand_ReleaseVertexShader* command = MemArena::AllocType<RenderCommand_ReleaseVertexShader>();
+		RenderCommand_ReleaseVertexShader* command = AllocateCommand<RenderCommand_ReleaseVertexShader>();
 		command->shaderHandle = shaderHandle;
 
 		m_renderThread.PushCommand(command);
@@ -423,7 +451,7 @@ namespace Rendering
 
 	void Renderer::ReleasePixelShader(PixelShaderHandle& shaderHandle)
 	{
-		RenderCommand_ReleasePixelShader* command = MemArena::AllocType<RenderCommand_ReleasePixelShader>();
+		RenderCommand_ReleasePixelShader* command = AllocateCommand<RenderCommand_ReleasePixelShader>();
 		command->shaderHandle = shaderHandle;
 
 		m_renderThread.PushCommand(command);
@@ -431,7 +459,7 @@ namespace Rendering
 
 	void Renderer::ReleaseComputeShader(ComputeShaderHandle& shaderHandle)
 	{
-		RenderCommand_ReleaseComputeShader* command = MemArena::AllocType<RenderCommand_ReleaseComputeShader>();
+		RenderCommand_ReleaseComputeShader* command = AllocateCommand<RenderCommand_ReleaseComputeShader>();
 		command->shaderHandle = shaderHandle;
 
 		m_renderThread.PushCommand(command);
@@ -439,7 +467,7 @@ namespace Rendering
 
 	void Renderer::ClearDepthStencilBuffer(const TextureBuffer2DHandle& buffer)
 	{
-		RenderCommand_ClearDepthStencilBuffer* command = MemArena::AllocType<RenderCommand_ClearDepthStencilBuffer>();
+		RenderCommand_ClearDepthStencilBuffer* command = AllocateCommand<RenderCommand_ClearDepthStencilBuffer>();
 		command->bufferHandle = buffer;
 
 		m_renderThread.PushCommand(command);
@@ -447,7 +475,7 @@ namespace Rendering
 
 	void Renderer::ClearDepthStencilSlice(const TextureBuffer2DHandle& buffer, U32 slice)
 	{
-		RenderCommand_ClearDepthStencilBuffer* command = MemArena::AllocType<RenderCommand_ClearDepthStencilBuffer>();
+		RenderCommand_ClearDepthStencilBuffer* command = AllocateCommand<RenderCommand_ClearDepthStencilBuffer>();
 		command->bufferHandle = buffer;
 		command->bEverySlice = false;
 		command->slice = slice;
@@ -457,7 +485,7 @@ namespace Rendering
 
 	void Renderer::ClearRenderTargets()
 	{
-		RenderCommand_ClearRenderTargets* command = MemArena::AllocType<RenderCommand_ClearRenderTargets>();
+		RenderCommand_ClearRenderTargets* command = AllocateCommand<RenderCommand_ClearRenderTargets>();
 
 		RZE_COUNT_STATE_BIND(EStateKind::Targets, 0, nullptr);
 		m_renderThread.PushCommand(command);
@@ -465,7 +493,7 @@ namespace Rendering
 
 	void Renderer::SetRenderTargetBackBuffer()
 	{
-		RenderCommand_SetRenderTargetBackBuffer* command = MemArena::AllocType<RenderCommand_SetRenderTargetBackBuffer>();
+		RenderCommand_SetRenderTargetBackBuffer* command = AllocateCommand<RenderCommand_SetRenderTargetBackBuffer>();
 
 		RZE_COUNT_STATE_BIND(EStateKind::Targets, 0, nullptr, nullptr, k_backBufferTarget);
 		m_renderThread.PushCommand(command);
@@ -473,7 +501,7 @@ namespace Rendering
 
 	void Renderer::SetDepthTarget(const TextureBuffer2DHandle& depthTexture, U32 slice)
 	{
-		RenderCommand_SetDepthTarget* command = MemArena::AllocType<RenderCommand_SetDepthTarget>();
+		RenderCommand_SetDepthTarget* command = AllocateCommand<RenderCommand_SetDepthTarget>();
 		command->depthTexture = depthTexture;
 		command->slice = slice;
 
@@ -483,7 +511,7 @@ namespace Rendering
 
 	void Renderer::SetColourTarget(const RenderTargetHandle& colourTarget)
 	{
-		RenderCommand_SetColourTarget* command = MemArena::AllocType<RenderCommand_SetColourTarget>();
+		RenderCommand_SetColourTarget* command = AllocateCommand<RenderCommand_SetColourTarget>();
 		command->colourTarget = colourTarget;
 		command->hasDepth = false;
 
@@ -493,7 +521,7 @@ namespace Rendering
 
 	void Renderer::SetColourTarget(const RenderTargetHandle& colourTarget, const TextureBuffer2DHandle& depthTexture)
 	{
-		RenderCommand_SetColourTarget* command = MemArena::AllocType<RenderCommand_SetColourTarget>();
+		RenderCommand_SetColourTarget* command = AllocateCommand<RenderCommand_SetColourTarget>();
 		command->colourTarget = colourTarget;
 		command->depthTexture = depthTexture;
 		command->hasDepth = true;
@@ -504,7 +532,7 @@ namespace Rendering
 
 	void Renderer::GenerateMips(const TextureBuffer2DHandle& texture)
 	{
-		RenderCommand_GenerateMips* command = MemArena::AllocType<RenderCommand_GenerateMips>();
+		RenderCommand_GenerateMips* command = AllocateCommand<RenderCommand_GenerateMips>();
 		command->texture = texture;
 
 		m_renderThread.PushCommand(command);
@@ -513,7 +541,7 @@ namespace Rendering
 	void Renderer::GenerateMips(const TextureBuffer2DHandle& texture, U32 firstSlice, U32 sliceCount)
 	{
 		AssertExpr(sliceCount > 0);
-		RenderCommand_GenerateMips* command = MemArena::AllocType<RenderCommand_GenerateMips>();
+		RenderCommand_GenerateMips* command = AllocateCommand<RenderCommand_GenerateMips>();
 		command->texture = texture;
 		command->firstSlice = firstSlice;
 		command->sliceCount = sliceCount;
@@ -523,7 +551,7 @@ namespace Rendering
 
 	void Renderer::CopyTexture(const TextureBuffer2DHandle& source, const TextureBuffer2DHandle& destination)
 	{
-		RenderCommand_CopyTexture* command = MemArena::AllocType<RenderCommand_CopyTexture>();
+		RenderCommand_CopyTexture* command = AllocateCommand<RenderCommand_CopyTexture>();
 		command->source = source;
 		command->destination = destination;
 
@@ -533,7 +561,7 @@ namespace Rendering
 	void Renderer::CopyTextureRegion(const TextureBuffer2DHandle& source, U32 sourceX, U32 sourceY, U32 width, U32 height,
 		const TextureBuffer2DHandle& destination, U32 destinationX, U32 destinationY)
 	{
-		RenderCommand_CopyTextureRegion* command = MemArena::AllocType<RenderCommand_CopyTextureRegion>();
+		RenderCommand_CopyTextureRegion* command = AllocateCommand<RenderCommand_CopyTextureRegion>();
 		command->source = source;
 		command->sourceX = sourceX;
 		command->sourceY = sourceY;
@@ -548,7 +576,7 @@ namespace Rendering
 
 	void Renderer::CopyTextureSlice(const TextureBuffer2DHandle& source, U32 sourceSlice, const TextureBuffer2DHandle& destination, U32 destinationSlice)
 	{
-		RenderCommand_CopyTextureSlice* command = MemArena::AllocType<RenderCommand_CopyTextureSlice>();
+		RenderCommand_CopyTextureSlice* command = AllocateCommand<RenderCommand_CopyTextureSlice>();
 		command->source = source;
 		command->sourceSlice = sourceSlice;
 		command->destination = destination;
@@ -559,7 +587,7 @@ namespace Rendering
 
 	void Renderer::ReadTexel(const TextureBuffer2DHandle& texture, U32 x, U32 y, std::shared_ptr<TexelReadback> result)
 	{
-		RenderCommand_ReadTexel* command = MemArena::AllocType<RenderCommand_ReadTexel>();
+		RenderCommand_ReadTexel* command = AllocateCommand<RenderCommand_ReadTexel>();
 		command->texture = texture;
 		command->x = x;
 		command->y = y;
@@ -570,7 +598,7 @@ namespace Rendering
 
 	void Renderer::ReadTexture(const TextureBuffer2DHandle& texture, std::shared_ptr<TextureReadback> result)
 	{
-		RenderCommand_ReadTexture* command = MemArena::AllocType<RenderCommand_ReadTexture>();
+		RenderCommand_ReadTexture* command = AllocateCommand<RenderCommand_ReadTexture>();
 		command->texture = texture;
 		command->result = std::move(result);
 
@@ -584,7 +612,7 @@ namespace Rendering
 
 	void Renderer::ClearRenderTarget(const RenderTargetHandle& renderTarget, const Vector4D& colour)
 	{
-		RenderCommand_ClearRenderTarget* command = MemArena::AllocType<RenderCommand_ClearRenderTarget>();
+		RenderCommand_ClearRenderTarget* command = AllocateCommand<RenderCommand_ClearRenderTarget>();
 		command->renderTarget = renderTarget;
 		command->colour = colour;
 
@@ -593,7 +621,7 @@ namespace Rendering
 
 	void Renderer::SetViewport(const ViewportParams& viewportParams)
 	{
-		RenderCommand_SetViewport* command = MemArena::AllocType<RenderCommand_SetViewport>();
+		RenderCommand_SetViewport* command = AllocateCommand<RenderCommand_SetViewport>();
 		command->params = viewportParams;
 
 		RZE_COUNT_STATE_BIND(EStateKind::Viewport, 0, nullptr, nullptr, HashUtils::HashFloats(
@@ -603,7 +631,7 @@ namespace Rendering
 
 	void Renderer::SetInputLayout(const VertexShaderHandle& vertexShader)
 	{
-		RenderCommand_SetInputLayout* command = MemArena::AllocType<RenderCommand_SetInputLayout>();
+		RenderCommand_SetInputLayout* command = AllocateCommand<RenderCommand_SetInputLayout>();
 		command->shaderHandle = vertexShader;
 
 		RZE_COUNT_STATE_BIND(EStateKind::InputLayout, 0, vertexShader.m_shader.get());
@@ -612,7 +640,7 @@ namespace Rendering
 
 	void Renderer::SetPrimitiveTopology(EPrimitiveTopology topologyType)
 	{
-		RenderCommand_SetPrimitiveTopology* command = MemArena::AllocType<RenderCommand_SetPrimitiveTopology>();
+		RenderCommand_SetPrimitiveTopology* command = AllocateCommand<RenderCommand_SetPrimitiveTopology>();
 		command->topology = topologyType;
 
 		RZE_COUNT_STATE_BIND(EStateKind::Topology, 0, nullptr, nullptr, static_cast<U64>(topologyType));
@@ -621,7 +649,7 @@ namespace Rendering
 
 	void Renderer::SetRasterizerState(ERasterizerState state)
 	{
-		RenderCommand_SetRasterizerState* command = MemArena::AllocType<RenderCommand_SetRasterizerState>();
+		RenderCommand_SetRasterizerState* command = AllocateCommand<RenderCommand_SetRasterizerState>();
 		command->state = state;
 
 		RZE_COUNT_STATE_BIND(EStateKind::Rasterizer, 0, nullptr, nullptr, static_cast<U64>(state));
@@ -630,7 +658,7 @@ namespace Rendering
 
 	void Renderer::SetBlendState(EBlendState state)
 	{
-		RenderCommand_SetBlendState* command = MemArena::AllocType<RenderCommand_SetBlendState>();
+		RenderCommand_SetBlendState* command = AllocateCommand<RenderCommand_SetBlendState>();
 		command->state = state;
 
 		RZE_COUNT_STATE_BIND(EStateKind::Blend, 0, nullptr, nullptr, static_cast<U64>(state));
@@ -639,7 +667,7 @@ namespace Rendering
 
 	void Renderer::SetDepthState(EDepthState state)
 	{
-		RenderCommand_SetDepthState* command = MemArena::AllocType<RenderCommand_SetDepthState>();
+		RenderCommand_SetDepthState* command = AllocateCommand<RenderCommand_SetDepthState>();
 		command->state = state;
 
 		RZE_COUNT_STATE_BIND(EStateKind::Depth, 0, nullptr, nullptr, static_cast<U64>(state));
@@ -648,7 +676,7 @@ namespace Rendering
 
 	void Renderer::SetVertexShader(const VertexShaderHandle& vertexShader)
 	{
-		RenderCommand_SetVertexShader* command = MemArena::AllocType<RenderCommand_SetVertexShader>();
+		RenderCommand_SetVertexShader* command = AllocateCommand<RenderCommand_SetVertexShader>();
 		command->shaderHandle = vertexShader;
 
 		RZE_COUNT_STATE_BIND(EStateKind::VertexShader, 0, vertexShader.m_shader.get());
@@ -657,7 +685,7 @@ namespace Rendering
 
 	void Renderer::SetPixelShader(const PixelShaderHandle& pixelShader)
 	{
-		RenderCommand_SetPixelShader* command = MemArena::AllocType<RenderCommand_SetPixelShader>();
+		RenderCommand_SetPixelShader* command = AllocateCommand<RenderCommand_SetPixelShader>();
 		command->shaderHandle = pixelShader;
 
 		RZE_COUNT_STATE_BIND(EStateKind::PixelShader, 0, pixelShader.m_shader.get());
@@ -666,7 +694,7 @@ namespace Rendering
 
 	void Renderer::UnsetPixelShader()
 	{
-		RenderCommand_UnsetPixelShader* command = MemArena::AllocType<RenderCommand_UnsetPixelShader>();
+		RenderCommand_UnsetPixelShader* command = AllocateCommand<RenderCommand_UnsetPixelShader>();
 
 		RZE_COUNT_STATE_BIND(EStateKind::PixelShader, 0, nullptr);
 		m_renderThread.PushCommand(command);
@@ -674,7 +702,7 @@ namespace Rendering
 
 	void Renderer::SetConstantBufferVS(const ConstantBufferHandle& buffer, U32 bufferSlot)
 	{
-		RenderCommand_SetConstantBufferVS* command = MemArena::AllocType<RenderCommand_SetConstantBufferVS>();
+		RenderCommand_SetConstantBufferVS* command = AllocateCommand<RenderCommand_SetConstantBufferVS>();
 		command->bufferHandle = buffer;
 		command->bufferSlot = bufferSlot;
 
@@ -684,7 +712,7 @@ namespace Rendering
 
 	void Renderer::SetConstantBufferPS(const ConstantBufferHandle& buffer, U32 bufferSlot)
 	{
-		RenderCommand_SetConstantBufferPS* command = MemArena::AllocType<RenderCommand_SetConstantBufferPS>();
+		RenderCommand_SetConstantBufferPS* command = AllocateCommand<RenderCommand_SetConstantBufferPS>();
 		command->bufferHandle = buffer;
 		command->bufferSlot = bufferSlot;
 
@@ -694,7 +722,7 @@ namespace Rendering
 
 	void Renderer::SetVertexBuffer(const VertexBufferHandle& buffer, U32 bufferSlot)
 	{
-		RenderCommand_SetVertexBuffer* command = MemArena::AllocType<RenderCommand_SetVertexBuffer>();
+		RenderCommand_SetVertexBuffer* command = AllocateCommand<RenderCommand_SetVertexBuffer>();
 		command->bufferHandle = buffer;
 		command->bufferSlot = bufferSlot;
 
@@ -704,7 +732,7 @@ namespace Rendering
 
 	void Renderer::SetIndexBuffer(const IndexBufferHandle& buffer)
 	{
-		RenderCommand_SetIndexBuffer* command = MemArena::AllocType<RenderCommand_SetIndexBuffer>();
+		RenderCommand_SetIndexBuffer* command = AllocateCommand<RenderCommand_SetIndexBuffer>();
 		command->bufferHandle = buffer;
 
 		RZE_COUNT_STATE_BIND(EStateKind::IndexBuffer, 0, buffer.m_buffer.get());
@@ -713,7 +741,7 @@ namespace Rendering
 
 	void Renderer::SetTextureResource(const TextureBuffer2DHandle& texture, U32 textureSlot)
 	{
-		RenderCommand_SetTextureResource* command = MemArena::AllocType<RenderCommand_SetTextureResource>();
+		RenderCommand_SetTextureResource* command = AllocateCommand<RenderCommand_SetTextureResource>();
 		command->bufferHandle = texture;
 		command->bufferSlot = textureSlot;
 
@@ -723,7 +751,7 @@ namespace Rendering
 
 	void Renderer::UnsetTextureResource(U32 textureSlot)
 	{
-		RenderCommand_UnsetTextureResource* command = MemArena::AllocType<RenderCommand_UnsetTextureResource>();
+		RenderCommand_UnsetTextureResource* command = AllocateCommand<RenderCommand_UnsetTextureResource>();
 		command->textureSlot = textureSlot;
 
 		RZE_COUNT_STATE_BIND(EStateKind::TexturePS, textureSlot, nullptr);
@@ -732,7 +760,7 @@ namespace Rendering
 
 	void Renderer::Draw(const VertexBufferHandle& vertexBuffer, size_t count)
 	{
-		RenderCommand_Draw* command = MemArena::AllocType<RenderCommand_Draw>();
+		RenderCommand_Draw* command = AllocateCommand<RenderCommand_Draw>();
 		command->vertexBuffer = vertexBuffer;
 		command->count = count;
 
@@ -742,7 +770,7 @@ namespace Rendering
 
 	void Renderer::DrawIndexed(const IndexBufferHandle& indexBuffer)
 	{
-		RenderCommand_DrawIndexed* command = MemArena::AllocType<RenderCommand_DrawIndexed>();
+		RenderCommand_DrawIndexed* command = AllocateCommand<RenderCommand_DrawIndexed>();
 		command->indexBuffer = indexBuffer;
 
 		m_renderThread.PushCommand(command);
@@ -751,7 +779,7 @@ namespace Rendering
 
 	void Renderer::DrawIndexedInstanced(const IndexBufferHandle& indexBuffer, U32 instanceCount, U32 startInstance)
 	{
-		RenderCommand_DrawIndexedInstanced* command = MemArena::AllocType<RenderCommand_DrawIndexedInstanced>();
+		RenderCommand_DrawIndexedInstanced* command = AllocateCommand<RenderCommand_DrawIndexedInstanced>();
 		command->indexBuffer = indexBuffer;
 		command->instanceCount = instanceCount;
 		command->startInstance = startInstance;
@@ -762,7 +790,7 @@ namespace Rendering
 
 	void Renderer::DrawFullScreenQuad()
 	{
-		RenderCommand_DrawFullScreenQuad* command = MemArena::AllocType<RenderCommand_DrawFullScreenQuad>();
+		RenderCommand_DrawFullScreenQuad* command = AllocateCommand<RenderCommand_DrawFullScreenQuad>();
 
 		m_renderThread.PushCommand(command);
 		RZE_COUNT_DRAW(1);
@@ -770,7 +798,7 @@ namespace Rendering
 
 	void Renderer::SetComputeShader(const ComputeShaderHandle& computeShader)
 	{
-		RenderCommand_SetComputeShader* command = MemArena::AllocType<RenderCommand_SetComputeShader>();
+		RenderCommand_SetComputeShader* command = AllocateCommand<RenderCommand_SetComputeShader>();
 		command->shaderHandle = computeShader;
 
 		RZE_COUNT_STATE_BIND(EStateKind::ComputeShader, 0, computeShader.m_shader.get());
@@ -779,7 +807,7 @@ namespace Rendering
 
 	void Renderer::SetConstantBufferCS(const ConstantBufferHandle& buffer, U32 bufferSlot)
 	{
-		RenderCommand_SetConstantBufferCS* command = MemArena::AllocType<RenderCommand_SetConstantBufferCS>();
+		RenderCommand_SetConstantBufferCS* command = AllocateCommand<RenderCommand_SetConstantBufferCS>();
 		command->bufferHandle = buffer;
 		command->bufferSlot = bufferSlot;
 
@@ -789,7 +817,7 @@ namespace Rendering
 
 	void Renderer::SetTextureResourceCS(const TextureBuffer2DHandle& texture, U32 textureSlot)
 	{
-		RenderCommand_SetTextureResourceCS* command = MemArena::AllocType<RenderCommand_SetTextureResourceCS>();
+		RenderCommand_SetTextureResourceCS* command = AllocateCommand<RenderCommand_SetTextureResourceCS>();
 		command->bufferHandle = texture;
 		command->bufferSlot = textureSlot;
 
@@ -799,7 +827,7 @@ namespace Rendering
 
 	void Renderer::UnsetTextureResourceCS(U32 textureSlot)
 	{
-		RenderCommand_UnsetTextureResourceCS* command = MemArena::AllocType<RenderCommand_UnsetTextureResourceCS>();
+		RenderCommand_UnsetTextureResourceCS* command = AllocateCommand<RenderCommand_UnsetTextureResourceCS>();
 		command->textureSlot = textureSlot;
 
 		RZE_COUNT_STATE_BIND(EStateKind::TextureCS, textureSlot, nullptr);
@@ -808,7 +836,7 @@ namespace Rendering
 
 	void Renderer::SetUnorderedAccess(const TextureBuffer2DHandle& texture, U32 slot, U32 mip)
 	{
-		RenderCommand_SetUnorderedAccess* command = MemArena::AllocType<RenderCommand_SetUnorderedAccess>();
+		RenderCommand_SetUnorderedAccess* command = AllocateCommand<RenderCommand_SetUnorderedAccess>();
 		command->texture = texture;
 		command->slot = slot;
 		command->mip = mip;
@@ -819,7 +847,7 @@ namespace Rendering
 
 	void Renderer::UnsetUnorderedAccess(U32 slot)
 	{
-		RenderCommand_UnsetUnorderedAccess* command = MemArena::AllocType<RenderCommand_UnsetUnorderedAccess>();
+		RenderCommand_UnsetUnorderedAccess* command = AllocateCommand<RenderCommand_UnsetUnorderedAccess>();
 		command->slot = slot;
 
 		RZE_COUNT_STATE_BIND(EStateKind::UnorderedAccess, slot, nullptr);
@@ -828,7 +856,7 @@ namespace Rendering
 
 	void Renderer::Dispatch(U32 groupsX, U32 groupsY, U32 groupsZ)
 	{
-		RenderCommand_Dispatch* command = MemArena::AllocType<RenderCommand_Dispatch>();
+		RenderCommand_Dispatch* command = AllocateCommand<RenderCommand_Dispatch>();
 		command->groupsX = groupsX;
 		command->groupsY = groupsY;
 		command->groupsZ = groupsZ;

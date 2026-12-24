@@ -2,7 +2,6 @@
 
 #include <doctest/doctest.h>
 
-#include <Rendering/MemArena.h>
 #include <Rendering/RenderThread.h>
 #include <Rendering/Renderer.h>
 #include <Rendering/Driver/GFXBuffer.h>
@@ -112,9 +111,9 @@ ScopedTestRenderer::~ScopedTestRenderer()
 }
 
 ScopedTestRenderThread::ScopedTestRenderThread()
-	: m_thread(std::make_unique<Rendering::RenderThread>())
+	: m_arena("Test command arena", k_testArenaSize)
+	, m_thread(std::make_unique<Rendering::RenderThread>())
 {
-	Rendering::MemArena::InitializeArena(k_testArenaSize);
 	m_thread->Initialize(m_window.GetHandle(), TestDevice::GetOptions());
 	DisableImGuiSettingsFile();
 	m_isRunning = true;
@@ -123,7 +122,6 @@ ScopedTestRenderThread::ScopedTestRenderThread()
 ScopedTestRenderThread::~ScopedTestRenderThread()
 {
 	Shutdown();
-	Rendering::MemArena::Shutdown();
 }
 
 void ScopedTestRenderThread::Shutdown()

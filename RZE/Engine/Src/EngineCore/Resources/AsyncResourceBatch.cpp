@@ -272,14 +272,6 @@ void AsyncResourceBatch::FinalizeReadyEntries(AsyncFrameBudget& budget)
 		while (entry.State == EEntryState::Finalizing)
 		{
 			const ResourceFinalizeCost cost = entry.Resource->GetNextFinalizeStepCost();
-			if (!budget.CanEverAfford(cost))
-			{
-				RZE_LOG_ERROR_ARGS("Resource [%s] needs %zu bytes of render command memory in a single step, which exceeds the arena.",
-					entry.Key.c_str(), cost.ArenaBytes);
-				FailEntry(entry, "too large to upload");
-				break;
-			}
-
 			if (!budget.TryConsume(cost))
 			{
 				// Out of budget for this frame. Stop here so resources keep finalizing in request order.

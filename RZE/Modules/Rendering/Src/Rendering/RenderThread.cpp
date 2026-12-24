@@ -1,7 +1,5 @@
 #include <Rendering/RenderThread.h>
 
-#include <Rendering/MemArena.h>
-
 #include <Rendering/Driver/GFXDevice.h>
 #include <Rendering/Driver/GFXDeviceFactory.h>
 #include <Rendering/ImGui/ImGuiRenderer.h>
@@ -441,7 +439,6 @@ namespace Rendering
 
 		AssertExpr(m_processSignal == false);
 
-		MemArena::Cycle();
 		std::swap(m_producerQueue, m_consumerQueue);
 
 		std::lock_guard<std::mutex> lock(m_updateMutex);

@@ -6,8 +6,6 @@
 // Main-thread cost of a single IResource::FinalizeStep(), used to time-slice GPU submission across frames.
 struct ResourceFinalizeCost
 {
-	// Bytes the step will copy into the per-frame render command arena (hard limit).
-	size_t ArenaBytes = 0;
 	// Bytes the render thread will upload to the GPU as a result of the step (soft limit).
 	size_t UploadBytes = 0;
 };

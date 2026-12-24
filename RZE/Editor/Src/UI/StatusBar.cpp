@@ -9,7 +9,7 @@
 
 #include <EngineCore/Async/AsyncOperationManager.h>
 
-#include <Rendering/MemArena.h>
+#include <Rendering/Renderer.h>
 
 #include <Utils/Memory/MemoryUtils.h>
 #include <Utils/TimeUtils.h>
@@ -33,6 +33,9 @@ namespace
 	constexpr float k_readyWidth = 120.0f;
 	// Room for the widest it gets in practice, e.g. 1234.00 KB / 16.00 MB with a peak of 12345 KB
 	constexpr float k_renderMemoryWidth = 400.0f;
+	// How full the render command arena is when its figure turns yellow, then red
+	constexpr float k_renderMemoryWarningShare = 0.6f;
+	constexpr float k_renderMemoryErrorShare = 0.9f;
 	// Room for FrameStatsView's line, with a figure or two wider than its slots
 	constexpr float k_frameStatsWidth = 360.0f;
 	// The tasks box; also the width of the hover panel and the task list above it
@@ -235,23 +238,22 @@ namespace Editor
 	{
 		const ImU32 textColour = ImGui::GetColorU32(ImGuiCol_TextDisabled);
 		ImU32 usedColour = textColour;
-		switch (Rendering::MemArena::GetPressureValue())
+		const Rendering::CommandArenaStats arenaStats = Rendering::Renderer::GetCommandArenaStats();
+		const float usedShare = static_cast<float>(arenaStats.LastFrameBytes) / static_cast<float>(arenaStats.SizeBytes);
+		if (usedShare >= k_renderMemoryErrorShare)
 		{
-		case Rendering::MemArena::PressureValue::MED:
-			usedColour = ImGui::ColorConvertFloat4ToU32(EditorStyle::k_runningColour);
-			break;
-		case Rendering::MemArena::PressureValue::HIGH:
 			usedColour = ImGui::ColorConvertFloat4ToU32(EditorStyle::k_errorColour);
-			break;
-		default:
-			break;
+		}
+		else if (usedShare >= k_renderMemoryWarningShare)
+		{
+			usedColour = ImGui::ColorConvertFloat4ToU32(EditorStyle::k_runningColour);
 		}
 
-		const size_t arenaSizeBytes = Rendering::MemArena::GetSize();
+		const size_t arenaSizeBytes = arenaStats.SizeBytes;
 		const bool isArenaInMB = arenaSizeBytes >= MemoryUtils::Megabytes(1);
 		const float arenaSizeKB = static_cast<float>(arenaSizeBytes / 1024);
-		const float lastFrameKB = static_cast<float>(Rendering::MemArena::GetTotalMemoryAllocatedLastFrame() / 1024);
-		const int peakKB = static_cast<int>(Rendering::MemArena::GetPeakUsedBytes() / 1024);
+		const float lastFrameKB = static_cast<float>(arenaStats.LastFrameBytes / 1024);
+		const int peakKB = static_cast<int>(arenaStats.PeakBytes / 1024);
 
 		char used[64];
 		snprintf(used, sizeof(used), "%.2f KB / %.2f %s", lastFrameKB, isArenaInMB ? arenaSizeKB / 1024.0f : arenaSizeKB, isArenaInMB ? "MB" : "KB");

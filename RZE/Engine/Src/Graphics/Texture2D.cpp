@@ -54,9 +54,7 @@ bool Texture2D::LoadCPU(const Filepath& filePath)
 
 ResourceFinalizeCost Texture2D::GetNextFinalizeStepCost() const
 {
-	// Texel data isn't copied into the command arena, only the command itself.
 	ResourceFinalizeCost cost;
-	cost.ArenaBytes = 256;
 	cost.UploadBytes = static_cast<size_t>(m_width) * static_cast<size_t>(m_height) * 4;
 	return cost;
 }

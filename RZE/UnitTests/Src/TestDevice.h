@@ -3,6 +3,7 @@
 #include <Rendering/BufferHandle.h>
 
 #include <Utils/PrimitiveDefs.h>
+#include <Utils/Memory/MemArena.h>
 
 #include <memory>
 
@@ -64,7 +65,7 @@ private:
 	TestWindow m_window;
 };
 
-// A RenderThread of the test's own on a hidden window, and the render memory (MemArena) its commands are made in.
+// A RenderThread of the test's own on a hidden window, with an arena for its commands. The arena is never reset.
 // Shutdown is the test's to call, or the destructor calls it.
 class ScopedTestRenderThread
 {
@@ -77,11 +78,14 @@ public:
 
 public:
 	Rendering::RenderThread& Get() { return *m_thread; }
+	MemArena& GetArena() { return m_arena; }
 
 	void Shutdown();
 
 private:
 	TestWindow m_window;
+	// Declared before the thread so that it outlives it
+	MemArena m_arena;
 	std::unique_ptr<Rendering::RenderThread> m_thread;
 	bool m_isRunning = false;
 };

@@ -7,13 +7,6 @@
 
 #include <Utils/Conversions.h>
 
-namespace
-{
-	// Rough upper bound on the render command arena used by a submesh's commands, excluding the
-	// vertex/index data itself (buffer creation commands + material constant buffer + upload).
-	constexpr size_t k_submeshCommandOverheadBytes = 1024;
-}
-
 StaticMeshResource::StaticMeshResource()
 {
 }
@@ -92,13 +85,10 @@ ResourceFinalizeCost StaticMeshResource::GetNextFinalizeStepCost() const
 	if (m_nextSubmeshToFinalize < m_pendingSubmeshes.size())
 	{
 		const PendingSubmesh& pendingSubmesh = m_pendingSubmeshes[m_nextSubmeshToFinalize];
-		const size_t dataBytes = pendingSubmesh.InterleavedVertexData.size() * sizeof(float)
+		cost.UploadBytes = pendingSubmesh.InterleavedVertexData.size() * sizeof(float)
 			+ pendingSubmesh.Data.Indices.size() * sizeof(U32)
 			+ pendingSubmesh.DepthData.Positions.size() * sizeof(float)
 			+ pendingSubmesh.DepthData.Indices.size() * sizeof(U32);
-
-		cost.ArenaBytes = dataBytes + k_submeshCommandOverheadBytes;
-		cost.UploadBytes = dataBytes;
 	}
 
 	return cost;
@@ -126,10 +116,7 @@ bool StaticMeshResource::FinalizeStep()
 		geometry.SetName(pendingSubmesh.Data.Name);
 		geometry.SetVertexData(std::move(pendingSubmesh.Data.Vertices));
 		geometry.SetIndexData(std::move(pendingSubmesh.Data.Indices));
-		geometry.AllocateData(pendingSubmesh.InterleavedVertexData, pendingSubmesh.DepthData);
-		// Uploaded, so freed now rather than with the last submesh's step
-		pendingSubmesh.InterleavedVertexData = std::vector<float>();
-		pendingSubmesh.DepthData = MeshGeometry::DepthData();
+		geometry.AllocateData(std::move(pendingSubmesh.InterleavedVertexData), std::move(pendingSubmesh.DepthData));
 
 		++m_nextSubmeshToFinalize;
 	}

@@ -2,6 +2,8 @@
 
 #include <Rendering/Renderer.h>
 
+#include <utility>
+
 VertexBuffer::VertexBuffer()
 {
 }
@@ -10,7 +12,7 @@ VertexBuffer::~VertexBuffer()
 {
 }
 
-void VertexBuffer::Initialize(const std::vector<float>& vertexData, U32 stride)
+void VertexBuffer::Initialize(std::vector<float>&& vertexData, U32 stride)
 {
-	m_gpuBuffer = Rendering::Renderer::CreateVertexBuffer(vertexData.data(), sizeof(float), vertexData.size(), stride);
+	m_gpuBuffer = Rendering::Renderer::CreateVertexBuffer(std::move(vertexData), stride);
 }

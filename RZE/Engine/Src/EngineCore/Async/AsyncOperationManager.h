@@ -77,7 +77,7 @@ public:
 	size_t GetUploadBudgetBytes() const { return m_uploadBudgetBytes; }
 
 private:
-	// The render command arena and uploads left for this frame, less what idle ticks before it used
+	// The uploads left for this frame, less what idle ticks before it used
 	AsyncFrameBudget CreateFrameBudget(double timeBudgetMS, bool isIdle) const;
 	// Runs every operation's posted tasks, before a budget is created, so their time isn't the operations' budget
 	void RunPostedTasks();
@@ -98,9 +98,7 @@ private:
 
 	double m_frameBudgetMS;
 	size_t m_uploadBudgetBytes;
-	size_t m_arenaBytesConsumedLastFrame = 0;
 	// What idle ticks used since the last Tick(), all of it part of the frame that Tick() starts
-	size_t m_idleArenaBytesConsumed = 0;
 	size_t m_idleUploadBytesConsumed = 0;
 
 	bool m_isTicking = false;

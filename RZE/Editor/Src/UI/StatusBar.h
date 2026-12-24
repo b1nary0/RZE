@@ -23,8 +23,8 @@ namespace Editor
 	// starts with "Ready" and the render command memory on the left, the frame stats in the middle, and the running
 	// tasks on the right.
 	//
-	// The render command memory is how much of the render command arena (Rendering::MemArena) the last frame used, out
-	// of its size, in yellow or red as it fills up, and the most any frame has used.
+	// The render command memory is how much of the render command arena the last frame used, out of its size
+	// (Rendering::Renderer::GetCommandArenaStats), in yellow or red as it fills up, and the most any frame has used.
 	//
 	// The frame stats are the frame time, frames per second and idle time per frame, averaged over half a second
 	// (FrameStats, StatsWindow), and how long the render thread is busy each frame (Rendering::RenderThreadStats; only

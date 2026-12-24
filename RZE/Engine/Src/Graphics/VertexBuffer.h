@@ -10,8 +10,8 @@ public:
 	VertexBuffer();
 	~VertexBuffer();
 
-	// Uploads vertexData to a new GPU buffer. The upload takes its own copy, so vertexData can go once this returns.
-	void Initialize(const std::vector<float>& vertexData, U32 stride);
+	// Uploads vertexData to a new GPU buffer. The upload owns the data from here and frees it when it's done.
+	void Initialize(std::vector<float>&& vertexData, U32 stride);
 
 	const Rendering::VertexBufferHandle& GetPlatformObject() const { return m_gpuBuffer; }
 

@@ -3,17 +3,12 @@
 #include <EngineCore/Async/AsyncFrameBudget.h>
 #include <EngineCore/Threading/JobSystem/JobScheduler.h>
 
-#include <Rendering/MemArena.h>
-
 #include <Utils/Memory/MemoryUtils.h>
 #include <Utils/Threading.h>
 
 namespace
 {
 	const size_t k_defaultUploadBudgetBytes = MemoryUtils::Megabytes(16);
-
-	// Headroom left in the render command arena for whatever else the frame submits.
-	const size_t k_arenaSafetyMarginBytes = MemoryUtils::Megabytes(8);
 }
 
 AsyncOperationManager::AsyncOperationManager()
@@ -112,13 +107,9 @@ void AsyncOperationManager::Tick()
 		AsyncFrameBudget foregroundBudget = CreateFrameBudget(m_frameBudgetMS, false);
 		TickOperations(false, foregroundBudget);
 
-		// Only what the foreground left of the render command arena, which is a hard limit
-		AsyncFrameBudget backgroundBudget(k_backgroundFrameBudgetMS, m_uploadBudgetBytes / k_backgroundUploadBudgetDivisor,
-			foregroundBudget.GetArenaBytesRemaining(), foregroundBudget.GetArenaCapacityBytes());
+		AsyncFrameBudget backgroundBudget(k_backgroundFrameBudgetMS, m_uploadBudgetBytes / k_backgroundUploadBudgetDivisor);
 		TickOperations(true, backgroundBudget);
 
-		m_arenaBytesConsumedLastFrame = m_idleArenaBytesConsumed + foregroundBudget.GetArenaBytesConsumed() + backgroundBudget.GetArenaBytesConsumed();
-		m_idleArenaBytesConsumed = 0;
 		m_idleUploadBytesConsumed = 0;
 	}
 	m_isTicking = false;
@@ -149,7 +140,6 @@ void AsyncOperationManager::TickIdle(double timeMS)
 		TickRunningOperations(false, budget);
 		TickRunningOperations(true, budget);
 
-		m_idleArenaBytesConsumed += budget.GetArenaBytesConsumed();
 		m_idleUploadBytesConsumed += budget.GetUploadBytesConsumed();
 	}
 	m_isTicking = false;
@@ -265,16 +255,7 @@ void AsyncOperationManager::SetFrameBudget(double timeBudgetMS, size_t uploadBud
 
 AsyncFrameBudget AsyncOperationManager::CreateFrameBudget(double timeBudgetMS, bool isIdle) const
 {
-	// Estimate what the rest of the frame will need from the render command arena by taking last frame's
-	// usage minus what async operations consumed last frame, and hand out what's left.
-	const size_t arenaSize = Rendering::MemArena::GetSize();
-	const size_t lastFrameTotal = Rendering::MemArena::GetTotalMemoryAllocatedLastFrame();
-	const size_t baselineUsage = lastFrameTotal > m_arenaBytesConsumedLastFrame ? lastFrameTotal - m_arenaBytesConsumedLastFrame : 0;
-
-	const size_t arenaCapacity = arenaSize > k_arenaSafetyMarginBytes ? arenaSize - k_arenaSafetyMarginBytes : 0;
-	const size_t arenaUsage = baselineUsage + m_idleArenaBytesConsumed;
-	const size_t arenaBudget = arenaCapacity > arenaUsage ? arenaCapacity - arenaUsage : 0;
 	const size_t uploadBudget = m_uploadBudgetBytes > m_idleUploadBytesConsumed ? m_uploadBudgetBytes - m_idleUploadBytesConsumed : 0;
 
-	return AsyncFrameBudget(timeBudgetMS, uploadBudget, arenaBudget, arenaCapacity, isIdle);
+	return AsyncFrameBudget(timeBudgetMS, uploadBudget, isIdle);
 }

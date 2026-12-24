@@ -16,6 +16,7 @@
 #include <Utils/Platform/Filepath.h>
 
 #include <memory>
+#include <vector>
 
 
 namespace Rendering
@@ -178,10 +179,10 @@ namespace Rendering
 	{
 		RenderCommand_CreateVertexBuffer() { type = RenderCommandType::CreateVertexBuffer; }
 
-		size_t dataTypeSize = 0;
+		// Empty for a dynamic buffer. Freed with the command after it runs.
+		std::vector<float> vertices;
+		size_t capacityBytes = 0;
 		U32 stride = 0;
-		size_t count = 0;
-		void* data = nullptr;
 		bool isDynamic = false;
 		std::shared_ptr<IVertexBuffer> bufferPtr = nullptr;
 	};
@@ -190,9 +191,8 @@ namespace Rendering
 	{
 		RenderCommand_CreateIndexBuffer() { type = RenderCommandType::CreateIndexBuffer; }
 
-		size_t dataTypeSize = 0;
-		size_t count = 0;
-		void* data = nullptr;
+		// Freed with the command after it runs
+		std::vector<U32> indices;
 		std::shared_ptr<IIndexBuffer> bufferPtr = nullptr;
 	};
 

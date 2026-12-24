@@ -2,12 +2,14 @@
 
 #include <Rendering/Renderer.h>
 
+#include <utility>
+
 IndexBuffer::IndexBuffer()
 {
 }
 
-void IndexBuffer::Initialize(const std::vector<U32>& indexData)
+void IndexBuffer::Initialize(std::vector<U32>&& indexData)
 {
-	m_gpuBuffer = Rendering::Renderer::CreateIndexBuffer(indexData.data(), sizeof(U32), indexData.size());
+	m_gpuBuffer = Rendering::Renderer::CreateIndexBuffer(std::move(indexData));
 }
 

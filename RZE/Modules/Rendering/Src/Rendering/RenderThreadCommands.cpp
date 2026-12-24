@@ -97,12 +97,13 @@ namespace Rendering
 	void RenderThread::Execute(RenderCommand_CreateVertexBuffer& command)
 	{
 		command.bufferPtr->SetDynamic(command.isDynamic);
-		command.bufferPtr->Allocate(command.data, command.dataTypeSize, command.count, command.stride);
+		const float* const vertices = command.vertices.empty() ? nullptr : command.vertices.data();
+		command.bufferPtr->Allocate(vertices, command.capacityBytes, 1, command.stride);
 	}
 
 	void RenderThread::Execute(RenderCommand_CreateIndexBuffer& command)
 	{
-		command.bufferPtr->Allocate(command.data, command.dataTypeSize, command.count);
+		command.bufferPtr->Allocate(command.indices.data(), sizeof(U32), static_cast<U32>(command.indices.size()));
 	}
 
 	void RenderThread::Execute(RenderCommand_CreateConstantBuffer& command)

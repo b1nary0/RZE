@@ -4,6 +4,8 @@
 #include <EngineCore/Async/AsyncOperation.h>
 #include <EngineCore/Async/AsyncOperationManager.h>
 
+#include <Utils/Memory/MemoryUtils.h>
+
 #include <TestOperation.h>
 
 #include <chrono>
@@ -143,6 +145,17 @@ TEST_CASE("Idle ticks don't finish operations; the next frame's tick does")
 	CHECK(completed);
 
 	manager.ShutDown();
+}
+
+TEST_CASE("An upload bigger than the whole budget runs as its frame's first unit, and only then")
+{
+	AsyncFrameBudget budget(100.0, 1024);
+
+	ResourceFinalizeCost hugeUpload;
+	hugeUpload.UploadBytes = MemoryUtils::Gigabytes(1);
+	CHECK(budget.TryConsume(hugeUpload));
+	CHECK(budget.IsExhausted());
+	CHECK_FALSE(budget.TryConsume(hugeUpload));
 }
 
 TEST_CASE("What idle ticks upload comes out of the next frame's allowance, and the frame after starts afresh")
