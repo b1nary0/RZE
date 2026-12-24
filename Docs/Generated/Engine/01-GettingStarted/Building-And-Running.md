@@ -150,8 +150,14 @@ CI is the Jenkins job `RZE` on the build machine. Its pipeline is `.ci/Jenkinsfi
 the branch and the script path. The steps are `.ci/windows.ps1` and `.ci/linux.sh`: one argument picks the step.
 
 - **Trigger:** it polls `look-what-claude-can-do` on the GitHub remote every minute and builds a new commit when it
-  sees one, so it builds only what was pushed, and only that branch. Pull requests and other branches aren't built,
-  and a push that only changes docs builds too. One build runs at a time; pushes made during a build are built after it.
+  sees one, so it builds only what was pushed, and only that branch. Pull requests and other branches aren't built.
+  One build runs at a time; pushes made during a build are built after it.
+- **Skipped commits:** polling ignores a commit that only changes `Docs/`, Markdown files or `.claude/`, and one whose
+  message has a line `CI: skip` (the trailer, beside `Bump:`; `.claude/workflow/linear.md`, "Skipping the CI build",
+  says when). A push builds if any of its commits isn't ignored, and "Build Now" always builds. Both rules are the
+  checkout step's `MessageExclusion` and `PathRestriction` in the Jenkinsfile; a change to them takes effect from the
+  build after the one that brings it. Polling with them reads the agent's workspace, so while the agent is offline,
+  Jenkins queues one build for it. An ignored commit gets no GitHub status, and the badges keep the last build's.
 - **Machine:** one Windows agent (label `rze`), running in the signed-in desktop session. The Linux steps run in WSL,
   in the `FedoraLinux-45` distribution as the user `builder`, with a clone of their own checked out at the same
   commit. WSL gets none of the Windows environment unless `WSLENV` names it: the variables every step gets are one

@@ -159,7 +159,14 @@ pipeline {
                             branches: scm.branches,
                             userRemoteConfigs: scm.userRemoteConfigs,
                             // The first clone is about 1 GB
-                            extensions: [[$class: 'CloneOption', noTags: true, shallow: false, timeout: 60]]])
+                            extensions: [[$class: 'CloneOption', noTags: true, shallow: false, timeout: 60],
+                                // Polling skips commits that need no build: a "CI: skip" line in the message (the
+                                // trailer, in its last paragraph), or changes only to docs, Markdown and the workflow
+                                // files. A push still builds when any of its commits isn't skipped; "Build Now"
+                                // always builds. Takes effect from the build after the one that changes it
+                                [$class: 'MessageExclusion', excludedMessage: '(?sm).*^[ \\t]*CI: skip[ \\t\\r]*$.*'],
+                                [$class: 'PathRestriction', includedRegions: '',
+                                    excludedRegions: 'Docs/.*\n.*\\.md\n\\.claude/.*']]])
                         env.RZE_COMMIT = scmVars.GIT_COMMIT
                     }
                 }

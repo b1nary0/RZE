@@ -69,7 +69,7 @@ The rules in CLAUDE.md ("Working together") apply; in Linear terms:
 4. **Verify:** the `verify` skill, with `.claude/workflow/verify.md`.
 5. **Report:** set it **In Review**. Add `**Result (date, uncommitted):**` before the Notes: what was done, changes from
    the Decisions, and the results. Give the commit subject and description, ask the user to call the version bump
-   (below) and put the call above the Co-Authored-By line, and wait.
+   and whether to skip the CI build (both below), put the calls above the Co-Authored-By line, and wait.
 6. **Commit** only when told ("commit"). Work in its own worktree (a lane, the small-items lane, a coordinator small
    issue) commits on its own branch and doesn't land:
    - RZE's subject style, `<Area>: <subject>` (e.g. `Mesh pass performance S2: batches sorted by state`), no issue ID
@@ -120,6 +120,20 @@ MINOR has no set pace. Going to 1.0 is the user's call, a milestone they name, n
 bump: the user tags milestones they name. No hand-written CHANGELOG: the Result notes carry each call and version. The
 file formats (scene, `.materialasset`, `.meshasset`) keep their own versions. Every pushed bump lights the editor's
 "update available" icon for anyone behind it, which is why only shipped changes bump.
+
+## Skipping the CI build
+
+Jenkins builds every pushed commit on the effort branch (`.ci/Jenkinsfile`). A commit that changes nothing it builds
+or runs can say so with a `CI: skip` line, which Jenkins' polling then ignores.
+- **The user calls it at Report**, with the bump: recommend `CI: skip` when the diff changes nothing Jenkins builds,
+  runs or reads (no code, `.sharpmake.cs`, shader, asset, config, `.ci/` or `Tools/` file Jenkins uses). When unsure,
+  recommend building.
+- The line goes in the message's last paragraph, beside `Bump:` and above Co-Authored-By, exactly `CI: skip` on a line
+  of its own.
+- **No call needed** for a commit that only touches `Docs/`, Markdown files or `.claude/`: Jenkins skips those by
+  path, and the Report says "CI skips it by path".
+- A push builds if any of its commits isn't skipped, and "Build Now" always builds. A skipped commit gets no GitHub
+  status: the badges keep the last build's.
 
 **Windows checks** are issues under the check parents (RZE-225..229); `.claude/WindowsChecks.md` only holds the run
 procedure.
