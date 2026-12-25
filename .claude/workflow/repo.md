@@ -1,6 +1,6 @@
 # Workflow settings: RZE
 
-The shared workflow skills (`lanes`, `work-graph`, `linear`, `sync-workflow`, `verify`, `audit`) read this file for everything that
+The shared workflow skills (`lanes`, `work-graph`, `linear`, `sync-workflow`, `verify`, `audit`, `coordinate`) read this file for everything that
 differs between repositories. It's per repository and never synced.
 
 | Setting            | Value                                                        |
