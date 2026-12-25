@@ -52,6 +52,7 @@ flowchart TD
 
 - **`LoadCPU`** may not touch the renderer, the `ResourceHandler` or any other engine state; it only reads and decodes.
 - **`GetNextFinalizeStepCost`** tells the batch how many bytes the next step uploads to the GPU, so it can wait for a later frame if it won't fit. `StaticMeshResource` finalizes one submesh (its GPU buffers) per step, and makes the mesh's materials with the last.
+- **Work that grows with the asset belongs in `LoadCPU`.** The budget is only checked between steps, so it can't cut a long one short. `StaticMeshResource` builds each submesh's `MeshGeometry::UploadData` there, bounds included, so a finalize step takes about as long for a large submesh as for a small one.
 - **`GetFinalizeProgress`** (optional) says how far a resource that finalizes in several steps has got, 0 to 1, for progress displays; `StaticMeshResource` counts its submeshes. The batch's `GetSettledAmount()` adds it to the resources already settled (e.g. 2.5 of 4), and `GetCurrentPath()` is the first one it's still waiting on.
 - Because a mesh's or material's textures are its dependencies, they're always finalized first, so when the materials are made, their texture lookups are cache hits.
 - The batch holds every resolved resource until `ReleaseHeldResources()`, so nothing is unloaded before whoever asked for it picks it up.

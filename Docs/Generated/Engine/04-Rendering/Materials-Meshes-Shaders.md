@@ -22,7 +22,7 @@ Its `RenderObject` draws the instance as one `MeshDraw` per placement ([Draws](#
 
 ### `MeshGeometry` (`Engine\Src\Graphics\MeshGeometry.h`)
 
-One sub-mesh's geometry: its name, object-space bounds, and GPU `VertexBuffer`/`IndexBuffer` (`shared_ptr`). `AllocateData` uploads the vertices (`MeshVertex { Position, Normal, Tangent, UVData }`) and indices, then **frees the CPU copies**, since nothing reads them once they're on the GPU. The bounds stay. Building a geometry (`AddVertex`, `SetVertexData`, ...) only works before that.
+One sub-mesh's geometry: its name, object-space bounds, and GPU `VertexBuffer`/`IndexBuffer` (`shared_ptr`). `AllocateData` uploads the vertices (`MeshVertex { Position, Normal, Tangent, UVData }`) and indices, then **frees the CPU copies**, since nothing reads them once they're on the GPU. The bounds stay. Building a geometry (`AddVertex`, `SetVertexData`, ...) only works before that. A loader can do the work that grows with the geometry on a worker instead: `BuildUploadData` is safe on any thread and makes an `UploadData` (the vertices as the shader reads them, indices, depth data and bounds). `AllocateData(UploadData&&)` then only hands it over, on the main thread.
 
 ### `StaticMesh` (`Engine\Src\Graphics\StaticMesh.h`)
 
