@@ -25,6 +25,13 @@ Each session gets:
 
 The script is `coordinate.py`, beside this file (below: `co`).
 
+## From a shell
+
+`python3 co <repo> here`, run in a terminal, opens the Task Coordinator in a new tab and becomes the Lane Coordinator in
+that terminal. It skips a coordinator that's already running. A machine can give it a shorter name, such as a
+`claude --coordinate <repo>` shell function. A Claude session can't use it, since its terminal is already taken: the
+steps below are for a session.
+
 ## Steps
 
 1. **The repository.** With no argument, run `python3 co list` and ask which repository, as a prompt with options.
