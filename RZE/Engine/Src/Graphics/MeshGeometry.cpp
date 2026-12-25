@@ -23,6 +23,71 @@ namespace
 	// A depth vertex is a position: X, Y, Z
 	constexpr U32 k_depthPositionFloats = 3;
 
+	// The box around vertices; a zero-sized box at the origin with none
+	BoundingBox GetBoundsAround(const std::vector<MeshVertex>& vertices)
+	{
+		if (vertices.empty())
+		{
+			return BoundingBox(Vector3D(), Vector3D());
+		}
+
+		BoundingBox bounds;
+		for (const MeshVertex& vertex : vertices)
+		{
+			bounds.Grow(vertex.Position);
+		}
+		return bounds;
+	}
+
+	// Vertices in the layout the vertex shader expects
+	std::vector<float> BuildInterleavedVertices(const std::vector<MeshVertex>& vertices)
+	{
+		std::vector<float> vertexDataBuffer;
+		vertexDataBuffer.reserve(vertices.size() * (sizeof(TempDataLayoutStructure) / sizeof(float)));
+		for (const MeshVertex& vertex : vertices)
+		{
+			// #TODO
+			// These copies are in a different order than how we write/read with the import pipeline
+			for (int index = 0; index < 3; ++index)
+			{
+				vertexDataBuffer.push_back(vertex.Position[index]);
+			}
+
+			for (int index = 0; index < 3; ++index)
+			{
+				vertexDataBuffer.push_back(vertex.Normal[index]);
+			}
+
+			for (int index = 0; index < 2; ++index)
+			{
+				vertexDataBuffer.push_back(vertex.UVData[index]);
+			}
+
+			for (int index = 0; index < 3; ++index)
+			{
+				vertexDataBuffer.push_back(vertex.Tangent[index]);
+			}
+		}
+
+		return vertexDataBuffer;
+	}
+
+	MeshGeometry::DepthData BuildDepthData(const std::vector<MeshVertex>& vertices, const std::vector<U32>& indices)
+	{
+		std::vector<Vector3D> positions;
+		MeshGeometry::DepthData depthData;
+		MeshDepthGeometry::Build(vertices, indices, positions, depthData.Indices);
+
+		depthData.Positions.reserve(positions.size() * k_depthPositionFloats);
+		for (const Vector3D& position : positions)
+		{
+			depthData.Positions.push_back(position.X());
+			depthData.Positions.push_back(position.Y());
+			depthData.Positions.push_back(position.Z());
+		}
+		return depthData;
+	}
+
 	void DrawBuffers(const VertexBuffer& vertexBuffer, const IndexBuffer& indexBuffer, U32 instanceCount, U32 firstInstance)
 	{
 		const Rendering::IndexBufferHandle& indices = indexBuffer.GetPlatformObject();
@@ -44,96 +109,44 @@ MeshGeometry::~MeshGeometry()
 
 void MeshGeometry::AllocateData()
 {
-	AllocateData(BuildInterleavedVertexData(m_vertices), BuildDepthData(m_vertices, m_indices));
+	UploadData uploadData = BuildUploadData(m_vertices, std::move(m_indices));
+	// Not needed any more. The swap frees the memory, which clear() would keep.
+	std::vector<MeshVertex>().swap(m_vertices);
+
+	AllocateData(std::move(uploadData));
 }
 
-void MeshGeometry::AllocateData(std::vector<float>&& interleavedVertexData, DepthData&& depthData)
+void MeshGeometry::AllocateData(UploadData&& uploadData)
 {
+	AssertMsg(m_vertices.empty(), "The geometry has vertices of its own, which this upload would leave out");
 	AssertExpr(m_vertexBuffer == nullptr);
 	AssertExpr(m_indexBuffer == nullptr);
 	AssertExpr(m_depthVertexBuffer == nullptr);
 	AssertExpr(m_depthIndexBuffer == nullptr);
 
-	// Again, in case the vertices were filled in some other way
-	CalculateBounds();
+	m_bounds = uploadData.Bounds;
 
 	m_vertexBuffer = std::make_shared<VertexBuffer>();
-	m_vertexBuffer->Initialize(std::move(interleavedVertexData), sizeof(TempDataLayoutStructure));
+	m_vertexBuffer->Initialize(std::move(uploadData.InterleavedVertices), sizeof(TempDataLayoutStructure));
 
 	m_indexBuffer = std::make_shared<IndexBuffer>();
-	m_indexBuffer->Initialize(std::move(m_indices));
+	m_indexBuffer->Initialize(std::move(uploadData.Indices));
 
 	m_depthVertexBuffer = std::make_shared<VertexBuffer>();
-	m_depthVertexBuffer->Initialize(std::move(depthData.Positions), sizeof(float) * k_depthPositionFloats);
+	m_depthVertexBuffer->Initialize(std::move(uploadData.Depth.Positions), sizeof(float) * k_depthPositionFloats);
 
 	m_depthIndexBuffer = std::make_shared<IndexBuffer>();
-	m_depthIndexBuffer->Initialize(std::move(depthData.Indices));
-
-	// Not needed any more: the upload has its own version of them. The swap frees the memory, which clear() would keep.
-	std::vector<MeshVertex>().swap(m_vertices);
+	m_depthIndexBuffer->Initialize(std::move(uploadData.Depth.Indices));
 }
 
-std::vector<float> MeshGeometry::BuildInterleavedVertexData(const std::vector<MeshVertex>& vertices)
+MeshGeometry::UploadData MeshGeometry::BuildUploadData(const std::vector<MeshVertex>& vertices, std::vector<U32>&& indices)
 {
-	std::vector<float> vertexDataBuffer;
-	vertexDataBuffer.reserve(vertices.size() * (sizeof(TempDataLayoutStructure) / sizeof(float)));
-	for (const MeshVertex& vertex : vertices)
-	{
-		// #TODO
-		// These copies are in a different order than how we write/read with the import pipeline
-		for (int index = 0; index < 3; ++index)
-		{
-			vertexDataBuffer.push_back(vertex.Position[index]);
-		}
-
-		for (int index = 0; index < 3; ++index)
-		{
-			vertexDataBuffer.push_back(vertex.Normal[index]);
-		}
-
-		for (int index = 0; index < 2; ++index)
-		{
-			vertexDataBuffer.push_back(vertex.UVData[index]);
-		}
-
-		for (int index = 0; index < 3; ++index)
-		{
-			vertexDataBuffer.push_back(vertex.Tangent[index]);
-		}
-	}
-
-	return vertexDataBuffer;
-}
-
-MeshGeometry::DepthData MeshGeometry::BuildDepthData(const std::vector<MeshVertex>& vertices, const std::vector<U32>& indices)
-{
-	std::vector<Vector3D> positions;
-	DepthData depthData;
-	MeshDepthGeometry::Build(vertices, indices, positions, depthData.Indices);
-
-	depthData.Positions.reserve(positions.size() * k_depthPositionFloats);
-	for (const Vector3D& position : positions)
-	{
-		depthData.Positions.push_back(position.X());
-		depthData.Positions.push_back(position.Y());
-		depthData.Positions.push_back(position.Z());
-	}
-	return depthData;
-}
-
-void MeshGeometry::CalculateBounds()
-{
-	if (m_vertices.empty())
-	{
-		m_bounds = BoundingBox(Vector3D(), Vector3D());
-		return;
-	}
-
-	m_bounds = BoundingBox();
-	for (const MeshVertex& vertex : m_vertices)
-	{
-		m_bounds.Grow(vertex.Position);
-	}
+	UploadData uploadData;
+	uploadData.InterleavedVertices = BuildInterleavedVertices(vertices);
+	uploadData.Depth = BuildDepthData(vertices, indices);
+	uploadData.Bounds = GetBoundsAround(vertices);
+	uploadData.Indices = std::move(indices);
+	return uploadData;
 }
 
 void MeshGeometry::AddVertex(const MeshVertex& vertex)
@@ -165,14 +178,14 @@ void MeshGeometry::SetVertexData(const std::vector<MeshVertex>& verts)
 {
 	AssertMsg(!IsAllocated(), "Vertices can't be set once the geometry is on the GPU");
 	m_vertices = verts;
-	CalculateBounds();
+	m_bounds = GetBoundsAround(m_vertices);
 }
 
 void MeshGeometry::SetVertexData(std::vector<MeshVertex>&& verts)
 {
 	AssertMsg(!IsAllocated(), "Vertices can't be set once the geometry is on the GPU");
 	m_vertices = std::move(verts);
-	CalculateBounds();
+	m_bounds = GetBoundsAround(m_vertices);
 }
 
 void MeshGeometry::SetIndexData(const std::vector<U32>& indices)

@@ -23,7 +23,8 @@ public:
 	bool LoadCPU(const Filepath& filePath) override;
 	void RequestDependencies(AsyncResourceBatch& batch) const override;
 	ResourceFinalizeCost GetNextFinalizeStepCost() const override;
-	// Finalizes one submesh per step (GPU buffers), then the materials with the last.
+	// Finalizes one submesh per step (GPU buffers), then the materials with the last. LoadCPU has done the work that
+	// grows with a submesh, so a step's main-thread time doesn't.
 	bool FinalizeStep() override;
 	// The share of its submeshes finalized
 	float GetFinalizeProgress() const override;
@@ -39,9 +40,9 @@ public:
 private:
 	struct PendingSubmesh
 	{
-		MeshAssetImporter::ImportedSubmesh Data;
-		std::vector<float> InterleavedVertexData;
-		MeshGeometry::DepthData DepthData;
+		std::string Name;
+		U32 MaterialIndex = 0;
+		MeshGeometry::UploadData Data;
 	};
 
 private:

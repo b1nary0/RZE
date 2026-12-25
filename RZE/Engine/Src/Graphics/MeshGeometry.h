@@ -1,6 +1,8 @@
 #pragma once
 
 #include <memory>
+#include <string>
+#include <vector>
 
 #include <Utils/PrimitiveDefs.h>
 
@@ -44,17 +46,26 @@ public:
 		std::vector<U32> Indices;
 	};
 
+	// Everything AllocateData needs, worked out from a geometry's vertices and indices (BuildUploadData)
+	struct UploadData
+	{
+		// In the layout the vertex shader expects
+		std::vector<float> InterleavedVertices;
+		std::vector<U32> Indices;
+		DepthData Depth;
+		// As GetBounds
+		BoundingBox Bounds { Vector3D(), Vector3D() };
+	};
+
+	// Pure CPU work that grows with the geometry; safe on any thread, so a load can do it on a worker
+	static UploadData BuildUploadData(const std::vector<MeshVertex>& vertices, std::vector<U32>&& indices);
+
 	// Creates the GPU vertex/index buffers, for drawing and for depth, then frees the CPU copies of the vertices and
 	// indices: nothing reads them once they're uploaded. The bounds stay. Main thread only.
 	void AllocateData();
-	// As above, using vertex data already laid out by BuildInterleavedVertexData and depth data from BuildDepthData
-	// (e.g. prepared on a worker thread). The uploads own the data from here, so nothing is copied.
-	void AllocateData(std::vector<float>&& interleavedVertexData, DepthData&& depthData);
-
-	// Converts vertices into the layout the vertex shader expects. Pure CPU work; safe on any thread.
-	static std::vector<float> BuildInterleavedVertexData(const std::vector<MeshVertex>& vertices);
-	// What a geometry's vertices and indices are drawn from for depth alone. Pure CPU work; safe on any thread.
-	static DepthData BuildDepthData(const std::vector<MeshVertex>& vertices, const std::vector<U32>& indices);
+	// As above, for a geometry with no vertices of its own, from data already built. The uploads own the data from
+	// here, so nothing is copied and the cost doesn't grow with the geometry.
+	void AllocateData(UploadData&& uploadData);
 
 	// Building the geometry, before AllocateData; asserts after it
 	void AddVertex(const MeshVertex& vertex);
@@ -68,8 +79,8 @@ public:
 
 	const std::string& GetName() const { return m_name; }
 
-	// Object-space box around the vertices, kept up to date as they're added or set; a zero-sized box at the origin
-	// with none
+	// Object-space box around the vertices, kept up to date as they're added or set. Uploading data built elsewhere
+	// takes its bounds. A zero-sized box at the origin with no vertices.
 	const BoundingBox& GetBounds() const { return m_bounds; }
 
 	const std::shared_ptr<VertexBuffer>& GetVertexBuffer() const;
@@ -83,7 +94,6 @@ public:
 	void DrawDepth(U32 instanceCount, U32 firstInstance) const;
 
 private:
-	void CalculateBounds();
 	// Its vertices and indices are on the GPU, and the CPU copies are gone
 	bool IsAllocated() const { return m_vertexBuffer != nullptr; }
 

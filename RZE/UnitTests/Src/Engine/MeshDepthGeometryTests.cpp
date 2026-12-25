@@ -213,7 +213,7 @@ TEST_CASE("A geometry's depth data is flat positions, with indices into them")
 	};
 	const std::vector<U32> indices = { 0, 1, 3, 1, 2, 3 };
 
-	const MeshGeometry::DepthData data = MeshGeometry::BuildDepthData(vertices, indices);
+	const MeshGeometry::DepthData data = MeshGeometry::BuildUploadData(vertices, std::vector<U32>(indices)).Depth;
 
 	CHECK(data.Positions.size() == 3 * 3);
 	CHECK(data.Indices.size() == 6);

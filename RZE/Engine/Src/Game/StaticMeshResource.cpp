@@ -48,9 +48,9 @@ bool StaticMeshResource::LoadCPU(const Filepath& filePath)
 	for (MeshAssetImporter::ImportedSubmesh& importedSubmesh : importedSubmeshes)
 	{
 		PendingSubmesh& pendingSubmesh = m_pendingSubmeshes.emplace_back();
-		pendingSubmesh.InterleavedVertexData = MeshGeometry::BuildInterleavedVertexData(importedSubmesh.Vertices);
-		pendingSubmesh.DepthData = MeshGeometry::BuildDepthData(importedSubmesh.Vertices, importedSubmesh.Indices);
-		pendingSubmesh.Data = std::move(importedSubmesh);
+		pendingSubmesh.Name = std::move(importedSubmesh.Name);
+		pendingSubmesh.MaterialIndex = importedSubmesh.MaterialIndex;
+		pendingSubmesh.Data = MeshGeometry::BuildUploadData(importedSubmesh.Vertices, std::move(importedSubmesh.Indices));
 	}
 	m_pendingMaterials = std::move(meshImporter.GetMaterials());
 	m_pendingPlacements = std::move(meshImporter.GetPlacements());
@@ -84,11 +84,11 @@ ResourceFinalizeCost StaticMeshResource::GetNextFinalizeStepCost() const
 	ResourceFinalizeCost cost;
 	if (m_nextSubmeshToFinalize < m_pendingSubmeshes.size())
 	{
-		const PendingSubmesh& pendingSubmesh = m_pendingSubmeshes[m_nextSubmeshToFinalize];
-		cost.UploadBytes = pendingSubmesh.InterleavedVertexData.size() * sizeof(float)
-			+ pendingSubmesh.Data.Indices.size() * sizeof(U32)
-			+ pendingSubmesh.DepthData.Positions.size() * sizeof(float)
-			+ pendingSubmesh.DepthData.Indices.size() * sizeof(U32);
+		const MeshGeometry::UploadData& data = m_pendingSubmeshes[m_nextSubmeshToFinalize].Data;
+		cost.UploadBytes = data.InterleavedVertices.size() * sizeof(float)
+			+ data.Indices.size() * sizeof(U32)
+			+ data.Depth.Positions.size() * sizeof(float)
+			+ data.Depth.Indices.size() * sizeof(U32);
 	}
 
 	return cost;
@@ -101,6 +101,8 @@ float StaticMeshResource::GetFinalizeProgress() const
 
 bool StaticMeshResource::FinalizeStep()
 {
+	OPTICK_EVENT("StaticMeshResource::FinalizeStep");
+
 	if (!m_isFinalizePending)
 	{
 		return true;
@@ -111,12 +113,10 @@ bool StaticMeshResource::FinalizeStep()
 		PendingSubmesh& pendingSubmesh = m_pendingSubmeshes[m_nextSubmeshToFinalize];
 
 		StaticMesh::SubMesh& subMesh = m_finalizedSubmeshes.emplace_back();
-		subMesh.SlotIndex = pendingSubmesh.Data.MaterialIndex;
+		subMesh.SlotIndex = pendingSubmesh.MaterialIndex;
 		MeshGeometry& geometry = subMesh.Geometry;
-		geometry.SetName(pendingSubmesh.Data.Name);
-		geometry.SetVertexData(std::move(pendingSubmesh.Data.Vertices));
-		geometry.SetIndexData(std::move(pendingSubmesh.Data.Indices));
-		geometry.AllocateData(std::move(pendingSubmesh.InterleavedVertexData), std::move(pendingSubmesh.DepthData));
+		geometry.SetName(pendingSubmesh.Name);
+		geometry.AllocateData(std::move(pendingSubmesh.Data));
 
 		++m_nextSubmeshToFinalize;
 	}
