@@ -78,6 +78,7 @@ on the frame as a user's input would.
 | `state` | | The scene, whether it's modified or loading, the selection, the undo and redo steps, and every object with its parent and whether it's saved |
 | `object` | `name` | One object, by the name the Object Browser shows: GUID, parent, components and transform |
 | `realinput` | `on` | Whether the real mouse and keyboard reach the Editor (blocked by default) |
+| `jobload` | `seconds`, `lane` (`foreground`, `background`), `folder` | Keeps the job system's workers busy ([below](#a-job-load)), and answers once it's over |
 | `quit` | | As the window's close button: unsaved changes are asked about first |
 
 Coordinates are client-area pixels, the same space as `shot`'s image. `mods`, optional, is an array of `"ctrl"`,
@@ -121,6 +122,18 @@ about a second on the main thread ([known issue 38](../10-KnownIssues/Architectu
 `EditorApp::GetContext()`, a protected accessor kept for an app built on the Editor
 ([Editor-Framework.md](Editor-Framework.md)). A check can then ask "did the rotation become 45, and is the scene
 modified?" instead of reading it from pixels.
+
+### A job load
+
+`jobload` keeps every worker its lane may use busy for `seconds`, to see how the main and render threads do beside them
+([Threading-And-Jobs.md](../06-Platform-And-Infrastructure/Threading-And-Jobs.md#no-thread-has-a-priority)).
+- **Each job decodes one PNG** from `folder` or its subfolders, as a scene load does (`Texture2D::LoadCPU`), then drops
+  it. Nothing is uploaded, so a slow frame comes from threads competing for the CPU.
+- **A job pushes the next one itself,** from its worker. The load doesn't depend on the frame rate, and adds nothing to
+  the main thread's work.
+- **The answer** has `jobs`, `failed`, `seconds` and `workers`. Other commands still run meanwhile, but a second
+  `jobload` is refused.
+- **Closing the Editor ends it:** `HarnessApp::ShutDown` stops the load before the job system stops.
 
 ### Staying outside the engine
 
@@ -169,6 +182,10 @@ holds the Editor's process and, in OS mode, the input devices; every other comma
   protocol, [ThirdParty-And-Externals.md](../09-BuildSystem/ThirdParty-And-Externals.md); `--worst` lists the longest
   frames, and `--thread` reports on a thread other than the main one), and `launch --renderdoc`
   with `renderdoc-capture` ([known issue 37](../10-KnownIssues/Architectural-Notes-And-TODOs.md#37-renderdoc-cant-capture-the-linux-build-as-it-runs-normally)).
+- **A smaller CPU:** `launch --cpus 0-3` runs the app on those hardware threads only (`taskset`). The engine still
+  counts the whole CPU, so add `-- -workers N`.
+- **A job load:** `jobload` runs the harness's command, and `threadtest` a whole test around it
+  ([below](#threads-under-load-threadtest-linux)).
 - **The session is cleaned up.** The app runs in a process group of its own, so `close` and `quit` also end a Game it
   launched, or `renderdoccmd` around it.
 
@@ -260,6 +277,23 @@ therefore hold however the user has arranged their own panels. `--keep-imgui-ini
 as that run is meant to change it. To change the nested layout, copy a layout over `nested-imgui.ini` and measure the
 table again.
 
+### Threads under load: `threadtest` (Linux)
+
+`driver.py threadtest` measures how the main and render threads do while the workers are busy. It launches
+EditorHarness once for each CPU size and run: 4, 8 and 16 hardware threads, twice, unless told otherwise. Each launch is
+limited to that many hardware threads, with the worker count the engine would choose for them.
+- **Four phases** share one launch: quiet, background jobs, foreground jobs, and foreground jobs beside a busy program.
+- **One `-perfcapture` covers them all.** Its file has no clock times, so the driver counts each frame's place back from
+  when the file was written.
+- **The table** has frame times, p99 for each run, jobs a second, and how long the main and render threads were ready
+  but had no CPU. That last one is the kernel's own count (`/proc/<pid>/task/<tid>/schedstat`).
+- **It checks its options and tools before launching,** and refuses if a session is already running.
+- **Stopping it is safe.** Ctrl+C, SIGTERM or closing the terminal ends its own session and puts `imgui.ini` back.
+
+Run it on the desktop with nothing else building, as `--nested` is only for trying it out. At 4 hardware threads the
+runs differ, so use at least five. `driver.ps1` has neither `threadtest` nor `jobload` yet
+([RZE-401](https://linear.app/rze/issue/RZE-401)).
+
 ### `driver.ps1` (Windows)
 
 Each call is a process of its own, and does one action.
@@ -316,7 +350,7 @@ affects Windows. Results from before the checks moved to Linear (2026-11-14) are
 ## Key files
 
 - `EditorHarness/Src/HarnessApp.h/.cpp` (the commands), `HarnessChannel.h/.cpp`, `HarnessInput.h/.cpp`,
-  `HarnessKeys.h/.cpp`, `HarnessMain.cpp`, `HarnessStdin.h` with `Windows/` and `Linux/`
+  `HarnessJobLoad.h/.cpp`, `HarnessKeys.h/.cpp`, `HarnessMain.cpp`, `HarnessStdin.h` with `Windows/` and `Linux/`
 - `EditorHarness/EditorHarness.sharpmake.cs`
 - `Editor/Src/EditorApp.h` (`GetContext`), `Modules/Rendering/Src/Rendering/Renderer.h` (`ReadBackBuffer`)
 - `.claude/skills/run-rze/SKILL.md`, `driver.py`, `driver.ps1`, `nested-imgui.ini`

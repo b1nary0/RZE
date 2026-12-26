@@ -27,7 +27,7 @@ flowchart TD
 
 ## The job system (`Engine\Src\EngineCore\Threading\JobSystem\`)
 
-A pool of workers pulling from two queues, one per [lane](#background-work). `Initialize` sizes it once, from the CPU's hardware threads (`JobScheduler::ComputeWorkerCount`):
+A pool of workers pulling from two queues, one per [lane](#background-work). `Initialize` sizes it once, from the CPU's hardware threads (`JobScheduler::ComputeWorkerCount`) unless `-workers` [gives the number](#choosing-the-number--workers):
 
 - Each **dedicated thread** keeps one. They're listed in `EDedicatedThread` (`JobScheduler.h`): main and render today. A new thread of that kind, such as audio, gets a line there, and the pool adjusts.
 - **One more stays free** (`k_spareThreadCount`) for the OS, the graphics driver and other programs.
@@ -50,6 +50,31 @@ It's only a count: no thread is pinned, and the OS decides what runs where. On a
 | `WorkerThread` | A thread that asks the scheduler for the next job and runs it. |
 
 On shutdown, queued jobs are abandoned (never run), running ones finish, then the workers are joined. Started in `RZE_Engine::Init()`, stopped in `BeginShutDown()` ([Engine-Startup-And-Frame-Loop.md](../02-Architecture/Engine-Startup-And-Frame-Loop.md)).
+
+### Choosing the number: `-workers`
+
+`-workers <n>` starts that many workers instead, in the Editor, the Game and EditorHarness, in every build configuration. It's limited to 2 (`k_fewestWorkerCount`) to 16, so the background lane always has a worker and so does the foreground. 0, or a value that isn't a number, leaves the CPU's own count.
+
+It's for testing. The engine always counts the whole CPU's threads, even when it's only allowed to run on some of them, so a test that imitates a smaller CPU has to give the worker count too.
+
+### No thread has a priority
+
+Every thread runs at the priority the OS gives it. That was measured rather than assumed ([RZE-388](https://linear.app/rze/issue/RZE-388)), on Linux only, with Sponza drawn at 144 fps (6.94 ms a frame) while the workers decoded textures:
+
+| Hardware threads | Workers | p99 with background jobs | p99 with foreground jobs |
+|---|---|---|---|
+| 4 | 4 | 6.95 ms | 7.56 ms |
+| 8 | 5 | 6.95 ms | 6.95 ms |
+| 16 | 13 | 6.95 ms | 6.95 ms |
+
+- **Background jobs didn't move p99 at any size.** Their limit of half the workers leaves room for the main and render threads.
+- **At 4 hardware threads, foreground jobs make a few frames 1 to 3 ms late.** Two workers brought p99 to 7.04 ms, but ran 36% fewer jobs a second, so the minimum stays at 4.
+- **Beside another program that uses the whole CPU,** p99 rose at every size, to between 9.8 and 11.6 ms.
+- **Lowering a priority has a risk.** A worker that holds a lock, such as the log file's, can be kept off the CPU while the main thread waits for that lock. On Linux an ordinary user also can't raise a priority, or undo most ways of lowering one.
+
+The CPU was a fast one limited to fewer threads, so a real 4-thread CPU has less time to spare. To measure again, use [`driver.py threadtest`](../07-Editor/EditorHarness-And-Drivers.md#threads-under-load-threadtest-linux).
+
+### Waiting from a worker
 
 Don't `Wait()` from a worker on a job that might be queued behind you; if every worker does that, none is left to run it, and they deadlock.
 
@@ -101,4 +126,4 @@ A shared, cooperative cancel flag. Copies share state, so it can be captured by 
 - `Engine\Src\EngineCore\Threading\Threading.h`, `MainThreadDispatcher.h/.cpp`, `TaskQueue.h/.cpp`, `CancellationToken.h`
 - `Engine\Src\EngineCore\Threading\JobSystem\Job.h/.cpp`, `WorkerThread.h/.cpp`, `JobScheduler.h/.cpp`
 - `Engine\Src\EngineCore\Async\` — operations built on top of the job system
-- Tests: `UnitTests\Src\Engine\MainThreadDispatcherTests.cpp` (posting order, posts made while draining, posts from several threads, `ShutDown`), `JobSchedulerTests.cpp` (background lane limit, shutdown abandoning queued jobs, restart, `WaitForIdle`), `CancellationTokenTests.cpp`, `TaskQueueTests.cpp` (order, posts made while running, closing), `JobAsyncOperationTests.cpp` (including posted tasks running before the completion callback on success, failure and cancel, at each tick, in idle ticks, and dropped at shutdown), `AsyncOperationManagerTests.cpp` (posting in the tick an operation finishes, and posted tasks staying out of the budget). Each cross-thread wait in them gives up after 5 s (`UnitTests\Src\TestWait.h`), so a broken hand-off fails a test instead of hanging the run.
+- Tests: `UnitTests\Src\Engine\MainThreadDispatcherTests.cpp` (posting order, posts made while draining, posts from several threads, `ShutDown`), `JobSchedulerTests.cpp` (worker counts, background lane limit, shutdown abandoning queued jobs, restart, `WaitForIdle`), `CancellationTokenTests.cpp`, `TaskQueueTests.cpp` (order, posts made while running, closing), `JobAsyncOperationTests.cpp` (including posted tasks running before the completion callback on success, failure and cancel, at each tick, in idle ticks, and dropped at shutdown), `AsyncOperationManagerTests.cpp` (posting in the tick an operation finishes, and posted tasks staying out of the budget). Each cross-thread wait in them gives up after 5 s (`UnitTests\Src\TestWait.h`), so a broken hand-off fails a test instead of hanging the run.
