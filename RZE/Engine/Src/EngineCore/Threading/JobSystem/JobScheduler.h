@@ -65,7 +65,7 @@ namespace Threading
 
 	public:
 		// Safe to call from any thread. The returned handle can be ignored for fire-and-forget work.
-		JobHandle PushJob(Job::Task task, EJobLane lane = EJobLane::Foreground);
+		JobHandle PushJob(Job::Task&& task, EJobLane lane = EJobLane::Foreground);
 
 		// Blocks the calling thread until the job has completed. Do not call from a worker thread
 		// on a job that may be queued behind the caller.

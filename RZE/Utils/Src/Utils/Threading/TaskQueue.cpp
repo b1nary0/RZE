@@ -1,8 +1,8 @@
-#include <EngineCore/Threading/TaskQueue.h>
+#include <Utils/Threading/TaskQueue.h>
 
 namespace Threading
 {
-	bool TaskQueue::Post(Job::Task&& task)
+	bool TaskQueue::Post(Task&& task)
 	{
 		std::lock_guard<std::mutex> lock(m_mutex);
 		if (m_isClosed)
@@ -16,22 +16,22 @@ namespace Threading
 
 	size_t TaskQueue::RunAll()
 	{
-		std::vector<Job::Task> tasksToRun;
+		std::vector<Task> tasksToRun;
 		{
 			std::lock_guard<std::mutex> lock(m_mutex);
 			tasksToRun.swap(m_pendingTasks);
 		}
 
-		for (Job::Task& task : tasksToRun)
+		for (Task& task : tasksToRun)
 		{
-			task.Call();
+			task();
 		}
 		return tasksToRun.size();
 	}
 
 	void TaskQueue::Close()
 	{
-		std::vector<Job::Task> tasksToDrop;
+		std::vector<Task> tasksToDrop;
 		{
 			std::lock_guard<std::mutex> lock(m_mutex);
 			m_isClosed = true;

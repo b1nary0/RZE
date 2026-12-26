@@ -78,7 +78,7 @@ namespace Threading
 		m_jobCompletedCV.notify_all();
 	}
 
-	JobHandle JobScheduler::PushJob(Job::Task task, EJobLane lane)
+	JobHandle JobScheduler::PushJob(Job::Task&& task, EJobLane lane)
 	{
 		std::shared_ptr<JobState> state = std::make_shared<JobState>();
 		Job job(std::move(task), state);

@@ -155,7 +155,7 @@ void AsyncOperation::SetOnCompleted(CompletionCallback callback)
 	m_onCompleted = callback;
 }
 
-Threading::JobHandle AsyncOperation::PushWorkerJob(Threading::Job::Task task)
+Threading::JobHandle AsyncOperation::PushWorkerJob(Threading::Job::Task&& task)
 {
 	AssertExpr(Threading::IsMainThread());
 

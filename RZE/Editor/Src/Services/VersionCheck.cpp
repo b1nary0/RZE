@@ -57,7 +57,7 @@ namespace Editor
 				return true;
 			});
 
-		m_operation = std::make_shared<JobAsyncOperation>("Check for a Newer Version", EAsyncOperationFlags::Background, work);
+		m_operation = std::make_shared<JobAsyncOperation>("Check for a Newer Version", EAsyncOperationFlags::Background, std::move(work));
 		// Not called if the engine shuts down first, so this is still here when it is
 		m_operation->SetOnCompleted(AsyncOperation::CompletionCallback([this, result](const AsyncOperation& operation)
 			{

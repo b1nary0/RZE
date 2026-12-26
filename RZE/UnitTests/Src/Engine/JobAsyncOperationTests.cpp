@@ -9,7 +9,6 @@
 #include <TestWait.h>
 
 #include <atomic>
-#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -44,10 +43,9 @@ namespace
 		}
 	};
 
-	// A std::function, as a lambda converts to it but not straight to the operation's Functor
-	std::shared_ptr<JobAsyncOperation> MakeOperation(const std::function<bool(AsyncWorkerContext&)>& work)
+	std::shared_ptr<JobAsyncOperation> MakeOperation(JobAsyncOperation::WorkFunction&& work)
 	{
-		return std::make_shared<JobAsyncOperation>("Test job", EAsyncOperationFlags::None, work);
+		return std::make_shared<JobAsyncOperation>("Test job", EAsyncOperationFlags::None, std::move(work));
 	}
 }
 

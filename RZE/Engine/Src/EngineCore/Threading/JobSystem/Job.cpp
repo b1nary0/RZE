@@ -22,19 +22,19 @@ namespace Threading
 		return m_state != nullptr && m_state->m_wasAbandoned.load(std::memory_order_acquire);
 	}
 
-	Job::Job(Task task, std::shared_ptr<JobState> state)
+	Job::Job(Task&& task, const std::shared_ptr<JobState>& state)
 		: m_task(std::move(task))
-		, m_state(std::move(state))
+		, m_state(state)
 	{
 	}
 
 	void Job::Run()
 	{
-		if (m_task != nullptr)
+		if (m_task)
 		{
 			try
 			{
-				m_task.Call();
+				m_task();
 			}
 			catch (const std::exception& e)
 			{

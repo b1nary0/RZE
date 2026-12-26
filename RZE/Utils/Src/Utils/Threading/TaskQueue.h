@@ -1,9 +1,10 @@
 #pragma once
 
-#include <vector>
+#include <Utils/UniqueFunction.h>
 
-#include <EngineCore/Threading/Threading.h>
-#include <EngineCore/Threading/JobSystem/Job.h>
+#include <cstddef>
+#include <mutex>
+#include <vector>
 
 namespace Threading
 {
@@ -13,8 +14,11 @@ namespace Threading
 	class TaskQueue
 	{
 	public:
+		using Task = UniqueFunction<void()>;
+
+	public:
 		// Safe to call from any thread. False, and the task is dropped, if the queue is closed.
-		bool Post(Job::Task&& task);
+		bool Post(Task&& task);
 
 		// Runs every task posted before this call, outside the lock, so tasks are free to post more. Tasks posted while
 		// running (including by the tasks themselves) wait for the next RunAll(). Returns how many ran.
@@ -26,7 +30,7 @@ namespace Threading
 
 	private:
 		std::mutex m_mutex;
-		std::vector<Job::Task> m_pendingTasks;
+		std::vector<Task> m_pendingTasks;
 		bool m_isClosed = false;
 	};
 }

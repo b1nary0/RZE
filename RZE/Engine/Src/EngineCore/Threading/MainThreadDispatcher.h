@@ -1,8 +1,9 @@
 #pragma once
 
 #include <EngineCore/Threading/Threading.h>
-#include <EngineCore/Threading/TaskQueue.h>
 #include <EngineCore/Threading/JobSystem/Job.h>
+
+#include <Utils/Threading/TaskQueue.h>
 
 namespace Threading
 {

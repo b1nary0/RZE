@@ -13,7 +13,7 @@ namespace
 	// "constexpr int k_<part> = <number>;"
 	constexpr int k_major = 0;
 	constexpr int k_minor = 10;
-	constexpr int k_patch = 6;
+	constexpr int k_patch = 7;
 
 	// The longest number ParseSource reads, so it fits in an int
 	constexpr size_t k_maxDigits = 9;

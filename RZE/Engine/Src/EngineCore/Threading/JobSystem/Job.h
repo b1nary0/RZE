@@ -2,7 +2,7 @@
 
 #include <EngineCore/Threading/Threading.h>
 
-#include <Utils/Functor.h>
+#include <Utils/UniqueFunction.h>
 
 namespace Threading
 {
@@ -40,12 +40,12 @@ namespace Threading
 	class Job
 	{
 	public:
-		// NOTE: Backed by std::function, so anything captured by a task must be copyable.
-		using Task = Functor<void>;
+		// Move-only, so a task can capture things that can't be copied
+		using Task = UniqueFunction<void()>;
 
 	public:
 		Job() = default;
-		Job(Task task, std::shared_ptr<JobState> state);
+		Job(Task&& task, const std::shared_ptr<JobState>& state);
 
 	public:
 		void Run();

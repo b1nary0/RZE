@@ -7,11 +7,11 @@
 
 #include <EngineCore/Threading/Threading.h>
 #include <EngineCore/Threading/CancellationToken.h>
-#include <EngineCore/Threading/TaskQueue.h>
 #include <EngineCore/Threading/JobSystem/Job.h>
 
 #include <Utils/Functor.h>
 #include <Utils/PrimitiveDefs.h>
+#include <Utils/Threading/TaskQueue.h>
 
 class AsyncFrameBudget;
 
@@ -151,7 +151,7 @@ public:
 	static std::optional<double> EstimateSecondsLeft(double secondsRunning, float progress);
 	static constexpr float k_minProgressToEstimate = 0.05f;
 
-	Threading::JobHandle PushWorkerJob(Threading::Job::Task task);
+	Threading::JobHandle PushWorkerJob(Threading::Job::Task&& task);
 	bool HasOutstandingJobs();
 
 protected:

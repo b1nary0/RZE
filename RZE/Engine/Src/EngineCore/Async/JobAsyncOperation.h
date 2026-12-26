@@ -2,6 +2,8 @@
 
 #include <EngineCore/Async/AsyncOperation.h>
 
+#include <Utils/UniqueFunction.h>
+
 // Thread-safe view of an operation handed to worker-side code.
 class AsyncWorkerContext
 {
@@ -29,10 +31,10 @@ private:
 class JobAsyncOperation final : public AsyncOperation
 {
 public:
-	using WorkFunction = Functor<bool, AsyncWorkerContext&>;
+	using WorkFunction = UniqueFunction<bool(AsyncWorkerContext&)>;
 
 public:
-	JobAsyncOperation(const std::string& name, U32 flags, WorkFunction work, EAsyncOperationKind kind = EAsyncOperationKind::General);
+	JobAsyncOperation(const std::string& name, U32 flags, WorkFunction&& work, EAsyncOperationKind kind = EAsyncOperationKind::General);
 
 protected:
 	void OnStart() override;
