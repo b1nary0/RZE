@@ -62,6 +62,10 @@ public class RZE : Solution
         conf.AddProject<Game>(target);
         conf.AddProject<EditorHarness>(target);
         conf.AddProject<UnitTests>(target);
+
+        // What F5 runs in a fresh clone. Visual Studio takes the first program listed otherwise: EditorHarness, which
+        // ignores the real mouse and keyboard.
+        conf.SetStartupProject<Editor>();
     }
 }
 
