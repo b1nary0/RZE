@@ -45,7 +45,7 @@ It's only a count: no thread is pinned, and the OS decides what runs where. On a
 | Type | What it is |
 |---|---|
 | `JobScheduler` | Singleton (`JobScheduler::Get()`). `PushJob(task, lane = Foreground)` from any thread returns a `JobHandle` (ignore it for fire-and-forget). `Wait(handle)` blocks until a job is done; `WaitForIdle()` until both queues are empty and nothing is running. |
-| `Job` | A task (`std::function`, so captures must be copyable) plus its shared completion state. |
+| `Job` | A task (`UniqueFunction<void()>`) plus its shared completion state. The task is move-only, so it can capture things that can't be copied, and queuing it never copies its captures. A task kept in a variable has to be moved in: `PushJob(std::move(task))`. |
 | `JobHandle` | Stays valid however long the job or scheduler lives. `IsComplete()`; `WasAbandoned()` if the scheduler shut down before the job ran. |
 | `WorkerThread` | A thread that asks the scheduler for the next job and runs it. |
 
@@ -109,7 +109,21 @@ Threading::MainThreadDispatcher::Get().Post(task);   // any thread
 
 Posted tasks run on the main thread, in the order they were posted, at the start of the next frame (`RZE_Engine::PreUpdate`). Tasks posted while draining run the following frame. The engine's log marshalling uses it: log lines from worker threads reach `DebugServices` this way. After `ShutDown()` it drops what's pending and refuses posts until `Initialize()`.
 
-Both are built on `Threading::TaskQueue`: post from any thread, run everything posted so far on one thread (tasks posted meanwhile wait for the next run), and close, which drops what's pending and refuses posts until it's opened again.
+Both are built on `Threading::TaskQueue` (in Utils, so Rendering can use it too): post from any thread, run everything posted so far on one thread (tasks posted meanwhile wait for the next run), and close, which drops what's pending and refuses posts until it's opened again.
+
+## Results that arrive later: `AsyncResult`
+
+`Threading::AsyncResult<T>` (in Utils) is the result of work that finishes later. **Nothing uses it yet:** async operations, jobs and GPU readbacks move to it in later steps ([RZE-347](https://linear.app/rze/issue/RZE-347)).
+
+| Type | What it is |
+|---|---|
+| `AsyncResultWriter<T>` | Held by the code doing the work. Resolves the result once: `Succeed(value)`, `Fail(error)` or `Cancel()`. If it's destroyed first, the result is cancelled, so dropped work never leaves anyone waiting. Any thread can use it, but only one at a time. |
+| `AsyncResult<T>` | Held by whoever is waiting. Copies refer to the same result. `IsResolved()` is true once it succeeded, failed or was cancelled, from any thread. `Then(queue, function)` runs the function from that `TaskQueue`, on the main thread, whatever the outcome. |
+| `AsyncContinuation` | What `Then` returns. Destroying it detaches the function, even if it was already queued. |
+
+- **Resolving never calls a continuation.** It only queues it, so a worker can resolve a result safely.
+- **The `AsyncContinuation` is the only owner of the function.** So whatever the function captured is always destroyed on the main thread, and detaching needs no lock.
+- **An empty result never resolves.** A default-constructed one has no work behind it (`IsValid()`). An empty `JobHandle` is the opposite: it counts as complete.
 
 ## Cancelling: `CancellationToken`
 
@@ -123,7 +137,9 @@ A shared, cooperative cancel flag. Copies share state, so it can be captured by 
 
 ## Key files
 
-- `Engine\Src\EngineCore\Threading\Threading.h`, `MainThreadDispatcher.h/.cpp`, `TaskQueue.h/.cpp`, `CancellationToken.h`
+- `Engine\Src\EngineCore\Threading\Threading.h`, `MainThreadDispatcher.h/.cpp`, `CancellationToken.h`
+- `Utils\Src\Utils\Threading\TaskQueue.h/.cpp`, `AsyncResult.h/.cpp`, and `Utils\Src\Utils\UniqueFunction.h`
 - `Engine\Src\EngineCore\Threading\JobSystem\Job.h/.cpp`, `WorkerThread.h/.cpp`, `JobScheduler.h/.cpp`
 - `Engine\Src\EngineCore\Async\` — operations built on top of the job system
-- Tests: `UnitTests\Src\Engine\MainThreadDispatcherTests.cpp` (posting order, posts made while draining, posts from several threads, `ShutDown`), `JobSchedulerTests.cpp` (worker counts, background lane limit, shutdown abandoning queued jobs, restart, `WaitForIdle`), `CancellationTokenTests.cpp`, `TaskQueueTests.cpp` (order, posts made while running, closing), `JobAsyncOperationTests.cpp` (including posted tasks running before the completion callback on success, failure and cancel, at each tick, in idle ticks, and dropped at shutdown), `AsyncOperationManagerTests.cpp` (posting in the tick an operation finishes, and posted tasks staying out of the budget). Each cross-thread wait in them gives up after 5 s (`UnitTests\Src\TestWait.h`), so a broken hand-off fails a test instead of hanging the run.
+- Tests: `UnitTests\Src\Engine\MainThreadDispatcherTests.cpp` (posting order, posts made while draining, posts from several threads, `ShutDown`), `JobSchedulerTests.cpp` (worker counts, background lane limit, shutdown abandoning queued jobs, restart, `WaitForIdle`), `CancellationTokenTests.cpp`, `JobAsyncOperationTests.cpp` (including posted tasks running before the completion callback on success, failure and cancel, at each tick, in idle ticks, and dropped at shutdown), `AsyncOperationManagerTests.cpp` (posting in the tick an operation finishes, and posted tasks staying out of the budget). Each cross-thread wait in them gives up after 5 s (`UnitTests\Src\TestWait.h`), so a broken hand-off fails a test instead of hanging the run.
+- Tests in `UnitTests\Src\Utils\`: `TaskQueueTests.cpp` (order, posts made while running, closing, never copying a task), `UniqueFunctionTests.cpp`, `AsyncResultTests.cpp` (outcomes, order, detaching, closed queues, main-thread asserts, and threads resolving results while others attach, detach or poll)
