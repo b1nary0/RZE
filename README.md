@@ -1,7 +1,8 @@
 **Setup on Windows** (Visual Studio 2026, Direct3D 11):
 
 1) Install Visual Studio 2026 with the **Desktop development with C++** workload (the v145 toolset and Windows SDK
-   10.0.26100), and the .NET SDK 8 or later (for Sharpmake). The libraries are committed under `RZE\ThirdParty`
+   10.0.26100), the .NET SDK 8 or later (for Sharpmake), and the **.NET Framework 4.8 targeting pack** (under
+   Individual components, for the solution's `SharpmakeProject`). The libraries are committed under `RZE\ThirdParty`
 2) Generate the solution: `cd RZE` and run `GenerateSolutions.bat` (again whenever a source file is added or
    removed). It writes `RZE.sln`, and turns on the repository's git hooks
 3) Build: open `RZE.sln` and pick **Development** in Visual Studio's configuration list the first time (optimized,
