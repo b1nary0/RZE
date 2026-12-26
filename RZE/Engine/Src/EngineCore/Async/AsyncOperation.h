@@ -137,6 +137,10 @@ public:
 	// Called exactly once when the operation reaches a terminal state. Not called if the engine shuts down first.
 	void SetOnCompleted(CompletionCallback callback);
 
+	// It's been asked to finish or to cancel, so it won't tick again. IsFinished only follows at a later Tick, once its
+	// worker jobs have ended. Stays true after that.
+	bool IsFinishing() const { return HasRequestedFinish() || IsCancellationRequested(); }
+
 	// How long it's been running: 0 before it starts, and how long it took once it's finished
 	double GetSecondsRunning() const;
 	// How long it has left at the rate it's gone so far, if it's gone on long enough to tell (see the static overload)
@@ -171,8 +175,10 @@ protected:
 	// Also requests cancellation so that outstanding worker jobs can exit early.
 	void Fail(const std::string& reason);
 
+	// Main thread only. Complete or Fail has been called. A cancel doesn't count: see IsFinishing.
+	bool HasRequestedFinish() const { return m_requestedFinalState.has_value(); }
+
 private:
-	bool HasRequestedFinish() const { return m_requestedFinalState != EAsyncOperationState::NotStarted; }
 	void Finish(EAsyncOperationState finalState);
 	// Main thread only, by AsyncOperationManager. Runs what was posted before the call (TaskQueue::RunAll).
 	void RunPostedTasks();
@@ -206,5 +212,6 @@ private:
 	// Set by AsyncOperationManager when it starts the operation, and by Finish
 	std::chrono::steady_clock::time_point m_startTime;
 	std::chrono::steady_clock::time_point m_finishTime;
-	EAsyncOperationState m_requestedFinalState = EAsyncOperationState::NotStarted;
+	// How it has asked to end, by Complete or Fail. Empty until then.
+	std::optional<EAsyncOperationState> m_requestedFinalState;
 };

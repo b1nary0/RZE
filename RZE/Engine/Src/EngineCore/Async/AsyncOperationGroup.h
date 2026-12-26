@@ -8,7 +8,7 @@
 
 // Reports on several operations as one, e.g. a folder's thumbnails loading an image at a time. Its progress is how far
 // they've got between them, its status how many are done and the one it's waiting on, and it finishes once they all
-// have. Operations can be added while it runs, until it finishes.
+// have. Operations can be added while it runs, until it's finishing (IsFinishing).
 //
 // It doesn't start them: whoever adds one starts it too, flagged EAsyncOperationFlags::SubStep so progress displays can
 // show the group in its place. Each one is logged as it ends, so the group's history lists them all: a step with its
@@ -21,8 +21,9 @@ public:
 	// flags are EAsyncOperationFlags
 	AsyncOperationGroup(const std::string& name, U32 flags, EAsyncOperationKind kind);
 
-	// Main thread only. Not once the group has finished; start another group for more. label is what its history calls
-	// it, e.g. "lion.png"; the operation's name if it's empty.
+	// Main thread only. Once the group IsFinishing, start another one for more: a group that's done asserts, and one
+	// that's being cancelled cancels what's added too. label is what its history calls it, e.g. "lion.png"; the
+	// operation's name if it's empty.
 	void Add(const std::shared_ptr<AsyncOperation>& operation, const std::string& label = std::string());
 
 protected:

@@ -113,6 +113,34 @@ TEST_CASE_FIXTURE(GroupedTasks, "Cancelling a group cancels the operations still
 	CHECK_FALSE(done->IsCancellationRequested());
 }
 
+TEST_CASE_FIXTURE(GroupedTasks, "A group whose operations end in an idle tick is finishing before it has finished")
+{
+	std::shared_ptr<TestOperation> only = Add("Loading a.png");
+	Manager.Tick();
+	only->Succeed();
+	// The group ticks before its operation finishes here, so it only sees that in the idle tick
+	Manager.Tick();
+	Manager.TickIdle(5.0);
+	CHECK(Group->IsFinishing());
+	CHECK_FALSE(Group->IsFinished());
+
+	Manager.Tick();
+	CHECK(Group->Succeeded());
+}
+
+TEST_CASE_FIXTURE(GroupedTasks, "An operation added to a group that's being cancelled is cancelled with it")
+{
+	Add("Loading a.png");
+	Manager.Tick();
+
+	Group->RequestCancel();
+	CHECK(Group->IsFinishing());
+	std::shared_ptr<TestOperation> late = Add("Loading b.png");
+	Manager.Tick();
+	CHECK(Group->GetState() == EAsyncOperationState::Cancelled);
+	CHECK(late->IsCancellationRequested());
+}
+
 TEST_CASE_FIXTURE(GroupedTasks, "A group logs each of its operations as it ends, by its label")
 {
 	std::shared_ptr<TestOperation> loaded = Add("Loading a.png", "a.png");

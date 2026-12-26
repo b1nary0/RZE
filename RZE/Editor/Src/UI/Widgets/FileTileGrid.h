@@ -134,8 +134,8 @@ namespace Editor
 		// The images shown so far, by relative path, each loaded in the background the first time a tile shows it. One that
 		// doesn't exist is never loaded.
 		std::unordered_map<std::string, PendingResource> m_thumbnails;
-		// The images loading, reported as one task ("Loading thumbnails"); another starts if more load once it's finished
-		std::shared_ptr<AsyncOperationGroup> m_thumbnailLoads;
+		// Reports the images loading as one task ("Loading thumbnails"). Images that load once it's finishing get a new one.
+		std::shared_ptr<AsyncOperationGroup> m_thumbnailAsyncGroup;
 
 		// The tile being renamed and the name typed so far; only while a rename is under way
 		struct TileRename;

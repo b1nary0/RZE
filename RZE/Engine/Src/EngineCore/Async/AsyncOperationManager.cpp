@@ -149,7 +149,7 @@ void AsyncOperationManager::TickRunningOperations(bool background, AsyncFrameBud
 {
 	for (const std::shared_ptr<AsyncOperation>& operation : m_operations)
 	{
-		if (operation->IsBackground() == background && !operation->HasRequestedFinish() && !operation->IsCancellationRequested())
+		if (operation->IsBackground() == background && !operation->IsFinishing())
 		{
 			operation->OnTick(budget);
 		}
@@ -184,22 +184,19 @@ void AsyncOperationManager::TickOperations(bool background, AsyncFrameBudget& bu
 
 bool AsyncOperationManager::TickOperation(AsyncOperation& operation, AsyncFrameBudget& budget)
 {
-	if (!operation.HasRequestedFinish() && !operation.IsCancellationRequested())
+	if (!operation.IsFinishing())
 	{
 		operation.OnTick(budget);
 	}
 
-	EAsyncOperationState finalState = operation.m_requestedFinalState;
-	if (finalState == EAsyncOperationState::NotStarted && operation.IsCancellationRequested())
-	{
-		finalState = EAsyncOperationState::Cancelled;
-	}
-
 	// Wait for worker jobs to drain before finishing; they may still be touching the operation.
-	if (finalState == EAsyncOperationState::NotStarted || operation.HasOutstandingJobs())
+	if (!operation.IsFinishing() || operation.HasOutstandingJobs())
 	{
 		return false;
 	}
+
+	// Finishing without having asked to: it was cancelled
+	const EAsyncOperationState finalState = operation.m_requestedFinalState.value_or(EAsyncOperationState::Cancelled);
 
 	// Its jobs have all ended, so they can post nothing more: what they posted last runs before the completion callback,
 	// while the operation still exists

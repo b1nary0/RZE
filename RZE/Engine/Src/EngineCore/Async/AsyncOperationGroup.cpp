@@ -9,7 +9,7 @@ AsyncOperationGroup::AsyncOperationGroup(const std::string& name, U32 flags, EAs
 
 void AsyncOperationGroup::Add(const std::shared_ptr<AsyncOperation>& operation, const std::string& label)
 {
-	AssertExpr(!IsFinished());
+	AssertExpr(!IsFinished() && !HasRequestedFinish());
 	m_running.push_back({ operation, label.empty() ? operation->GetName() : label });
 }
 

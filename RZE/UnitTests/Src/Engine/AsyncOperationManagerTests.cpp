@@ -147,6 +147,47 @@ TEST_CASE("Idle ticks don't finish operations; the next frame's tick does")
 	manager.ShutDown();
 }
 
+TEST_CASE("An operation is finishing from when it asks to finish or is cancelled, before it has finished")
+{
+	AsyncOperationManager manager;
+	manager.Initialize();
+
+	std::shared_ptr<TestOperation> succeeds = std::make_shared<TestOperation>("Succeeds", EAsyncOperationFlags::None);
+	std::shared_ptr<TestOperation> fails = std::make_shared<TestOperation>("Fails", EAsyncOperationFlags::None);
+	std::shared_ptr<TestOperation> cancelled = std::make_shared<TestOperation>("Cancelled", EAsyncOperationFlags::None);
+	const std::vector<std::shared_ptr<TestOperation>> operations = { succeeds, fails, cancelled };
+	for (const std::shared_ptr<TestOperation>& operation : operations)
+	{
+		CHECK_FALSE(operation->IsFinishing());
+		manager.Start(operation);
+	}
+	manager.Tick();
+	for (const std::shared_ptr<TestOperation>& operation : operations)
+	{
+		CHECK_FALSE(operation->IsFinishing());
+	}
+
+	succeeds->Succeed();
+	fails->FailWith("the file is missing");
+	cancelled->RequestCancel();
+	// An idle tick doesn't finish them
+	manager.TickIdle(5.0);
+	for (const std::shared_ptr<TestOperation>& operation : operations)
+	{
+		CHECK(operation->IsFinishing());
+		CHECK_FALSE(operation->IsFinished());
+	}
+
+	manager.Tick();
+	for (const std::shared_ptr<TestOperation>& operation : operations)
+	{
+		CHECK(operation->IsFinishing());
+		CHECK(operation->IsFinished());
+	}
+
+	manager.ShutDown();
+}
+
 TEST_CASE("An upload bigger than the whole budget runs as its frame's first unit, and only then")
 {
 	AsyncFrameBudget budget(100.0, 1024);

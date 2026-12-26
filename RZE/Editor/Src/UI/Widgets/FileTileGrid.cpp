@@ -207,7 +207,7 @@ namespace Editor
 		// the frames that show it.
 		m_thumbnails.clear();
 		// It finishes once the loads it was following have stopped; the next images to load get a task of their own
-		m_thumbnailLoads = nullptr;
+		m_thumbnailAsyncGroup = nullptr;
 	}
 
 	void FileTileGrid::DrawTile(const FolderEntry& entry, int index, const ImVec2& size, FileTileGridResult& result)
@@ -493,12 +493,13 @@ namespace Editor
 			// Their loads are reported together, as "Loading thumbnails".
 			else if (const std::shared_ptr<AsyncOperation> load = it->second.Load<Texture2D>(image, EAsyncOperationFlags::Background | EAsyncOperationFlags::SubStep))
 			{
-				if (m_thumbnailLoads == nullptr || m_thumbnailLoads->IsFinished())
+				// The load is already running. This picks the group that reports it: a finishing one can't take more.
+				if (m_thumbnailAsyncGroup == nullptr || m_thumbnailAsyncGroup->IsFinishing())
 				{
-					m_thumbnailLoads = std::make_shared<AsyncOperationGroup>("Loading thumbnails", EAsyncOperationFlags::Background, EAsyncOperationKind::ResourceLoad);
-					RZE().GetAsyncOperationManager().Start(m_thumbnailLoads);
+					m_thumbnailAsyncGroup = std::make_shared<AsyncOperationGroup>("Loading thumbnails", EAsyncOperationFlags::Background, EAsyncOperationKind::ResourceLoad);
+					RZE().GetAsyncOperationManager().Start(m_thumbnailAsyncGroup);
 				}
-				m_thumbnailLoads->Add(load, image.GetFileName());
+				m_thumbnailAsyncGroup->Add(load, image.GetFileName());
 			}
 		}
 
