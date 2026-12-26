@@ -32,6 +32,29 @@ TEST_CASE("Workers get the hardware threads that aren't dedicated or spare (4 to
 	scheduler.ShutDown();
 }
 
+TEST_CASE("A given worker count replaces the machine's (2 to 16 workers)")
+{
+	Threading::JobScheduler& scheduler = Threading::JobScheduler::Get();
+
+	const auto startedWith = [&scheduler](U32 workerCount)
+		{
+			scheduler.Initialize(workerCount);
+			const U32 started = scheduler.GetWorkerCount();
+			scheduler.ShutDown();
+			return started;
+		};
+	CHECK(startedWith(5) == 5);
+	CHECK(startedWith(2) == 2);
+	CHECK(startedWith(1) == 2);
+	CHECK(startedWith(100) == 16);
+	CHECK(startedWith(0) == Threading::JobScheduler::ComputeWorkerCount(std::thread::hardware_concurrency()));
+
+	// The fewest still leaves a worker for each lane
+	scheduler.Initialize(1);
+	CHECK(scheduler.GetMaxActiveBackgroundJobs() == 1);
+	scheduler.ShutDown();
+}
+
 TEST_CASE("Background jobs never take every worker, so a foreground job still runs while they're busy")
 {
 	Threading::JobScheduler& scheduler = Threading::JobScheduler::Get();

@@ -543,6 +543,9 @@ class Helper:
         exe = os.path.join(build_dir, options["app"])
         # Line-buffered, so `log` sees each line as it's written
         command = ["stdbuf", "-oL", "-eL"]
+        if options.get("cpus"):
+            # It runs the rest in its own process, so the PID is still the app's
+            command = ["taskset", "-c", options["cpus"]] + command
         environment = dict(os.environ)
         if options.get("renderdoc"):
             # RenderDoc turns capturing off for the whole process (its overlay says "captures disabled") once anything
@@ -761,6 +764,9 @@ class Helper:
     def cmd_realinput(self, on):
         raise DriverError("realinput needs a harness session: driver.py launch --harness")
 
+    def cmd_jobload(self, seconds, lane, folder):
+        raise DriverError("jobload needs a harness session: driver.py launch --harness")
+
     def cmd_wait_settled(self):
         return "settled"
 
@@ -938,6 +944,11 @@ class HarnessHelper(Helper):
         self.request("realinput", on=on)
         return "real input %s" % ("allowed" if on else "blocked")
 
+    def cmd_jobload(self, seconds, lane, folder):
+        # It answers once its last job has finished, which takes longer the busier the machine is
+        reply = self.request("jobload", timeout=seconds + 30, seconds=seconds, lane=lane, folder=folder)
+        return json.dumps({key: reply[key] for key in ("jobs", "failed", "seconds", "workers")})
+
     def cmd_close(self, timeout):
         if self.exit_code is None:
             # As the close button does: unsaved changes are asked about first
@@ -993,6 +1004,18 @@ def png_size(path):
 
 def run_helper(options):
     os.makedirs(STATE_DIR, exist_ok=True)
+    # SIGTERM ends the session as `quit` does, whatever it's in the middle of. While it's starting or stopping, that has
+    # to finish first, or the Editor could be left running and the layout not put back.
+    is_serving = False
+    is_stop_requested = False
+
+    def on_terminate(_signal, _frame):
+        nonlocal is_stop_requested
+        is_stop_requested = True
+        if is_serving:
+            sys.exit(0)
+
+    signal.signal(signal.SIGTERM, on_terminate)
     helper = HarnessHelper(options) if options.get("harness") else Helper(options)
     if os.path.exists(SOCKET_PATH):
         os.unlink(SOCKET_PATH)
@@ -1001,6 +1024,8 @@ def run_helper(options):
     server.listen(4)
     stopping = False
     try:
+        is_serving = True
+        stopping = is_stop_requested
         while not stopping:
             connection, _ = server.accept()
             with connection:
@@ -1015,6 +1040,7 @@ def run_helper(options):
                 connection.sendall(json.dumps(result).encode() + b"\n")
                 stopping = command in ("quit", "close") and result["ok"] or command == "stop"
     finally:
+        is_serving = False
         # The socket goes first, so no command reaches a helper that's stopping
         server.close()
         os.unlink(SOCKET_PATH)
@@ -1309,15 +1335,20 @@ def optick_report(raw, scopes, subtract, top, worst=0, thread_name=None):
 
 # ---------------------------------------------------------------------------------------------------------------------
 
-def command_launch(args):
+def refuse_if_running(app):
+    if helper_running():
+        raise DriverError("A session is running. Run: driver.py quit (or close)")
+    if subprocess.run(["pgrep", "-x", app], capture_output=True).returncode == 0:
+        raise DriverError("%s is already running outside the driver. Close it first." % app)
+
+
+def command_launch(args, on_helper_started=None):
+    """on_helper_started gets the session's helper process as soon as there is one, before the Editor is up."""
     if args.harness:
         if args.app != "Editor" or args.renderdoc:
             raise DriverError("--harness is the Editor's, and RenderDoc's capture key needs real keys: use one or the other")
         args.app = "EditorHarness"
-    if helper_running():
-        raise DriverError("A session is running. Run: driver.py quit (or close)")
-    if subprocess.run(["pgrep", "-x", args.app], capture_output=True).returncode == 0:
-        raise DriverError("%s is already running outside the driver. Close it first." % args.app)
+    refuse_if_running(args.app)
     if args.nested and not args.harness:
         raise DriverError("--nested is for --harness sessions: nothing gives the nested KWin real input devices")
     if args.nested and args.output:
@@ -1326,6 +1357,8 @@ def command_launch(args):
         raise DriverError("--nested needs kwin_wayland and kscreen-doctor (KDE Plasma)")
     if args.refresh is not None and (not args.nested or args.refresh <= 0):
         raise DriverError("--refresh is the nested output's rate: use it with --nested, above 0")
+    if args.cpus and shutil.which("taskset") is None:
+        raise DriverError("--cpus needs taskset (util-linux)")
     if args.output:
         names = [o["name"] for o in kwin_outputs()]
         if args.output not in names:
@@ -1339,10 +1372,12 @@ def command_launch(args):
     app_args = (["-scene", args.scene] if args.scene else []) + args.extra
     options = {"app": args.app, "config": args.config, "args": app_args, "renderdoc": args.renderdoc,
                "keep_imgui_ini": args.keep_imgui_ini, "harness": args.harness, "output": args.output,
-               "nested": args.nested, "refresh": args.refresh}
+               "nested": args.nested, "refresh": args.refresh, "cpus": args.cpus}
     helper = subprocess.Popen([sys.executable, "-I", os.path.abspath(__file__), "_helper", json.dumps(options)],
                               stdout=open(HELPER_LOG, "wb"), stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                               start_new_session=True)
+    if on_helper_started:
+        on_helper_started(helper)
     # The helper is up once its socket answers; the app, once its main window has its title
     deadline = time.monotonic() + args.timeout
     while not helper_running():
@@ -1381,6 +1416,283 @@ def command_launch(args):
     return "launched: " + send("info") + note
 
 
+# ---------------------------------------------------------------------------------------------------------------------
+# threadtest: how the main and render threads do while the job system's workers are busy. Linux only, like this driver:
+# taskset limits the Editor to part of the CPU, and the kernel counts how long each thread was ready but had no CPU.
+
+THREADTEST_DIR = os.path.join(STATE_DIR, "threadtest")
+# (name, the job load's lane, whether another program is busy too)
+THREADTEST_PHASES = (("quiet", None, False), ("background jobs", "background", False),
+                     ("foreground jobs", "foreground", False), ("foreground jobs + busy program", "foreground", True))
+JOBLOAD_FOLDER = "Assets/3D/Sponza"
+THREADTEST_WARMUP_S = 5
+# Dropped from the start of each phase, while the load builds up
+THREADTEST_LEAD_IN_S = 1.0
+# For the capture to outlast the phases: each one's last jobs, and the launch
+THREADTEST_SLACK_S = 3
+# As many frames as a 144 Hz display would show. Without a cap, the render thread is always busy, which no Editor is.
+THREADTEST_MAX_FPS = 144
+# The render thread has no name the kernel knows. It's the busiest after the main one in the quiet phase, by far.
+THREADTEST_RENDER_THREAD_MARGIN = 5
+
+
+def usable_cores():
+    """The CPU's cores this process may use, each as the list of its hardware threads."""
+    usable = os.sched_getaffinity(0)
+    cores = {}
+    for cpu in sorted(usable):
+        with open("/sys/devices/system/cpu/cpu%d/topology/thread_siblings_list" % cpu) as f:
+            cores.setdefault(f.read().strip(), []).append(cpu)
+    return list(cores.values())
+
+
+def pick_hardware_threads(count):
+    """count hardware threads on as few cores as they fit, as a smaller CPU of the same kind has them."""
+    picked = [cpu for core in usable_cores() for cpu in core][:count]
+    if len(picked) < count:
+        raise DriverError("threadtest needs %d hardware threads; %d can be used here" % (count, len(picked)))
+    return ",".join(str(cpu) for cpu in picked)
+
+
+def default_worker_count(hardware_threads):
+    """As JobScheduler::ComputeWorkerCount: all but the main thread's, the render thread's and a spare, from 4 to 16."""
+    return min(max(hardware_threads - 3, 4), 16)
+
+
+def thread_times(pid):
+    """Each thread's (time on a CPU, time ready but without one) since it started, in ms, by thread id."""
+    times = {}
+    try:
+        tids = os.listdir("/proc/%d/task" % pid)
+    except (FileNotFoundError, ProcessLookupError):
+        raise DriverError("The Editor exited during the test; see `driver.py log`")
+    for tid in tids:
+        try:
+            with open("/proc/%d/task/%s/schedstat" % (pid, tid)) as f:
+                running, waiting = f.read().split()[:2]
+            times[int(tid)] = (int(running) / 1e6, int(waiting) / 1e6)
+        except (FileNotFoundError, ProcessLookupError):
+            pass  # It ended since the listing
+    return times
+
+
+SYSTEMD_SCOPE = ["systemd-run", "--user", "--scope", "--quiet"]
+
+
+def can_make_cgroups():
+    return shutil.which("systemd-run") is not None and subprocess.run(
+        SYSTEMD_SCOPE + ["true"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+
+
+class BusyProgram:
+    """Another program using every hardware thread the Editor may: a busy loop on each. In a cgroup of its own if
+    has_cgroup, as a desktop's programs are: Linux shares the CPU between groups first, then inside each."""
+
+    def __init__(self, cpus, seconds, has_cgroup):
+        loops = "import os\nfor _ in range(%d): os.fork() or exec('while True: pass')\nos.wait()" % len(cpus.split(","))
+        # Ends by itself if the driver is killed before stopping it
+        command = ["timeout", str(int(seconds) + 10), "taskset", "-c", cpus, sys.executable, "-I", "-c", loops]
+        self.process = subprocess.Popen((SYSTEMD_SCOPE if has_cgroup else []) + command, stdin=subprocess.DEVNULL,
+                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+
+    def stop(self):
+        try:
+            os.killpg(self.process.pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+        # Reaped first: until then its group still counts as there
+        self.process.wait()
+        stop_group(self.process.pid)
+
+
+def threadtest_phase(pid, cpus, seconds, lane, is_busy, has_cgroup, folder):
+    """Runs one phase. Its measured window (wall-clock start and end), each thread's times over it, and the job load's
+    answer (None without one)."""
+    busy = BusyProgram(cpus, seconds, has_cgroup) if is_busy else None
+    answer = {}
+
+    def run_load():
+        try:
+            answer["load"] = json.loads(send("jobload", seconds=seconds, lane=lane, folder=folder))
+        except DriverError as error:
+            answer["error"] = error
+
+    try:
+        load = threading.Thread(target=run_load, daemon=True) if lane else None
+        phase_end = time.monotonic() + seconds
+        if load:
+            load.start()
+        time.sleep(THREADTEST_LEAD_IN_S)
+        start, before = time.time(), thread_times(pid)
+        time.sleep(max(phase_end - time.monotonic(), 0))
+        end, after = time.time(), thread_times(pid)
+        if load:
+            load.join()
+    finally:
+        if busy:
+            busy.stop()
+    if "error" in answer:
+        raise answer["error"]
+    if lane and answer["load"]["failed"]:
+        raise DriverError("%d of the job load's %d images couldn't be decoded" % (answer["load"]["failed"], answer["load"]["jobs"]))
+    spent = {tid: (after[tid][0] - before[tid][0], after[tid][1] - before[tid][1]) for tid in after if tid in before}
+    return start, end, spent, answer.get("load")
+
+
+def find_render_thread(pid, spent):
+    others = sorted(((running, tid) for tid, (running, _) in spent.items() if tid != pid), reverse=True)
+    if len(others) < 2 or others[0][0] < THREADTEST_RENDER_THREAD_MARGIN * max(others[1][0], 1.0):
+        raise DriverError("Couldn't tell which thread is the render thread: no other thread is busy enough, or two are")
+    return others[0][1]
+
+
+def frames_between(capture, end_time, windows):
+    """The capture's frame times in each window. The file has no clock times, but the last frame ended as the capture was
+    written (end_time), so each frame's place is counted back from there."""
+    with open(capture) as f:
+        next(f)
+        frame_ms = [float(line.split(",", 1)[0]) for line in f]
+    in_window = [[] for _ in windows]
+    frame_end = end_time
+    for value in reversed(frame_ms):
+        frame_start = frame_end - value / 1000.0
+        for index, (start, end) in enumerate(windows):
+            if start <= frame_start and frame_end <= end:
+                in_window[index].append(value)
+        frame_end = frame_start
+    if frame_end > windows[0][0] or end_time < windows[-1][1]:
+        raise DriverError("The capture doesn't cover every phase (%s)" % capture)
+    return in_window
+
+
+def stop_threadtest_session(helper):
+    """Ends the session helper runs, wherever it's got to: its Editor goes, and imgui.ini is put back. Only the test's own:
+    a session someone else started has another helper."""
+    # Another Ctrl+C, or the terminal closing, would leave it half done
+    for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        signal.signal(number, signal.SIG_IGN)
+    if helper.poll() is None:
+        helper.terminate()
+        try:
+            helper.wait(timeout=60)
+        except subprocess.TimeoutExpired:
+            raise DriverError("The test's session didn't end (helper pid=%d). Run: driver.py quit" % helper.pid)
+
+
+def threadtest_run(parser, args, hardware_threads, workers, has_cgroup, capture):
+    """One launch, through every phase: a dict for each."""
+    cpus = pick_hardware_threads(hardware_threads)
+    duration = int(len(THREADTEST_PHASES) * (args.phase + THREADTEST_SLACK_S)) + THREADTEST_SLACK_S
+    command = ["launch", "--harness", "--cpus", cpus, "--scene", args.scene, "--settle", str(THREADTEST_WARMUP_S + 1)]
+    command += ["--nested"] if args.nested else []
+    command += ["--", "-workers", str(workers), "-perfcapture", capture, "-perfwarmup", str(THREADTEST_WARMUP_S),
+                "-perfduration", str(duration), "-maxfps", str(THREADTEST_MAX_FPS)]
+    helpers = []
+    try:
+        command_launch(parser.parse_args(command), helpers.append)
+        pid = int(send("alive").rpartition("pid=")[2])
+        phases = []
+        for name, lane, is_busy in THREADTEST_PHASES:
+            start, end, spent, load = threadtest_phase(pid, cpus, args.phase, lane, is_busy, has_cgroup, args.folder)
+            if load and load["workers"] != workers:
+                raise DriverError("The Editor runs %d workers, not the %d asked for" % (load["workers"], workers))
+            phases.append({"name": name, "window": (start, end), "spent": spent, "load": load})
+        # The Editor closes by itself once it has written the capture
+        deadline = time.monotonic() + duration + 30
+        while send("alive").startswith("running"):
+            if time.monotonic() > deadline:
+                raise DriverError("The Editor didn't finish its capture; see `driver.py log`")
+            time.sleep(0.25)
+        closed = send("close", timeout=30)
+    except BaseException:
+        # Stopped by the user too. Without a helper, the launch was refused, and any session there is isn't this test's.
+        if helpers:
+            stop_threadtest_session(helpers[0])
+        raise
+    if not closed.startswith("closed code=0"):
+        raise DriverError("The Editor didn't exit cleanly: %s" % closed)
+    if not os.path.exists(capture):
+        raise DriverError("The Editor wrote no capture; see `driver.py log`")
+
+    render_thread = find_render_thread(pid, phases[0]["spent"])
+    frames = frames_between(capture, os.path.getmtime(capture), [phase["window"] for phase in phases])
+    for phase, frame_ms in zip(phases, frames):
+        seconds = phase["window"][1] - phase["window"][0]
+        phase["frames"] = frame_ms
+        phase["main_wait"] = phase["spent"][pid][1] / seconds
+        phase["render_wait"] = phase["spent"][render_thread][1] / seconds
+        phase["jobs"] = phase["load"]["jobs"] / phase["load"]["seconds"] if phase["load"] else 0.0
+        del phase["spent"]
+    return phases
+
+
+def percentile(values, share):
+    ordered = sorted(values)
+    return ordered[min(len(ordered) - 1, int(len(ordered) * share))]
+
+
+def threadtest_table(runs):
+    """A row for each phase, its runs' frames taken together; p99 is also given for each run, to show their spread."""
+    lines = ["| phase | p50 ms | p95 ms | p99 ms | p99 by run | worst ms | main waits, ms/s | render waits, ms/s | jobs/s |",
+             "| -- | -- | -- | -- | -- | -- | -- | -- | -- |"]
+    for index, (name, _, _) in enumerate(THREADTEST_PHASES):
+        phases = [run[index] for run in runs]
+        frames = [value for phase in phases for value in phase["frames"]]
+        mean = lambda key: sum(phase[key] for phase in phases) / len(phases)
+        lines.append("| %s | %.2f | %.2f | %.2f | %s | %.2f | %.1f | %.1f | %s |" % (
+            name, percentile(frames, 0.5), percentile(frames, 0.95), percentile(frames, 0.99),
+            ", ".join("%.2f" % percentile(phase["frames"], 0.99) for phase in phases), max(frames),
+            mean("main_wait"), mean("render_wait"), "%.0f" % mean("jobs") if phases[0]["load"] else ""))
+    return "\n".join(lines)
+
+
+def command_threadtest(parser, args):
+    # Everything it needs, before anything starts
+    try:
+        counts = [int(count) for count in args.threads.split(",")]
+    except ValueError:
+        raise DriverError("--threads takes numbers, e.g. 4,8,16")
+    if min(counts) < 1 or args.runs < 1 or args.phase < 5:
+        raise DriverError("--threads and --runs take at least 1, --phase at least 5 seconds")
+    if args.workers is not None and not 2 <= args.workers <= 16:
+        raise DriverError("--workers takes 2 to 16, as the engine's -workers does")
+    if not os.path.isfile(os.path.join(ENGINE_ROOT, "Assets", "Scenes", args.scene)):
+        raise DriverError("No scene called %s in RZE/Assets/Scenes" % args.scene)
+    if os.path.isabs(args.folder) or not any(name.lower().endswith(".png") for _, _, names in
+                                             os.walk(os.path.join(ENGINE_ROOT, args.folder)) for name in names):
+        raise DriverError("--folder takes a folder with PNG images, relative to RZE/: %s isn't one" % args.folder)
+    if shutil.which("taskset") is None or shutil.which("timeout") is None:
+        raise DriverError("threadtest needs taskset (util-linux) and timeout (coreutils)")
+    if sum(thread_times(os.getpid()).get(os.getpid(), (0.0, 0.0))) <= 0.0:
+        raise DriverError("This kernel doesn't count how long threads wait for a CPU (/proc/<pid>/schedstat)")
+    for count in counts:
+        pick_hardware_threads(count)
+    refuse_if_running("EditorHarness")
+    has_cgroup = can_make_cgroups()
+    worker_counts = {count: args.workers or default_worker_count(count) for count in counts}
+
+    # So the cleanup also runs when the driver is told to stop, or its terminal closes
+    for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        if signal.getsignal(number) != signal.SIG_IGN:
+            signal.signal(number, lambda _signal, _frame: sys.exit("stopped"))
+    os.makedirs(THREADTEST_DIR, exist_ok=True)
+    folder = tempfile.mkdtemp(prefix=datetime.datetime.now().strftime("%Y%m%d-%H%M%S-"), dir=THREADTEST_DIR)
+    results = {count: [] for count in counts}
+    # Every size once, then every size again, so what drifts over the test reaches them all
+    for run in range(args.runs):
+        for count in counts:
+            print("run %d of %d: %d hardware threads, %d workers" % (run + 1, args.runs, count, worker_counts[count]),
+                  flush=True)
+            capture = os.path.join(folder, "%dthreads-run%d.csv" % (count, run + 1))
+            results[count].append(threadtest_run(parser, args, count, worker_counts[count], has_cgroup, capture))
+    for count in counts:
+        print("\n%d hardware threads, %d workers, %s:\n%s" % (
+            count, worker_counts[count], args.scene, threadtest_table(results[count])))
+    group_note = ("in a cgroup of its own" if has_cgroup else "in the driver's cgroup, as systemd couldn't make it one: "
+                  "don't compare the last phase with runs where it could")
+    return "\nThe busy program ran %s.\nEach run's frames: %s" % (group_note, folder)
+
+
 def default_shot_path():
     return os.path.join(SHOT_DIR, datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f") + ".png")
 
@@ -1405,6 +1717,8 @@ def main():
                    help="with --harness: run in a KWin of the session's own, off-screen, so nothing reaches the desktop")
     p.add_argument("--refresh", type=int, help="with --nested: the off-screen output's refresh rate (default %d Hz)"
                    % NESTED_REFRESH_HZ)
+    p.add_argument("--cpus", help="run on these hardware threads only, as taskset takes them (e.g. 0-3,16-19). The engine still "
+                   "sizes its worker pool for the whole CPU: add -- -workers N")
     p.add_argument("extra", nargs="*", help="more arguments for the app, after --")
     commands.add_parser("outputs", help="the monitors launch --output takes: name, then x,y widthxheight")
 
@@ -1459,6 +1773,19 @@ def main():
     p.add_argument("name")
     p = commands.add_parser("realinput", help="let the real mouse and keyboard reach the app, or block them again (--harness)")
     p.add_argument("state", choices=["on", "off"])
+    p = commands.add_parser("jobload", help="keep the job system's workers busy decoding images (--harness)")
+    p.add_argument("--seconds", type=float, default=10)
+    p.add_argument("--lane", default="foreground", choices=["foreground", "background"])
+    p.add_argument("--folder", default=JOBLOAD_FOLDER, help="the PNG images to decode (default %s)" % JOBLOAD_FOLDER)
+    p = commands.add_parser("threadtest", help="time the main and render threads while the job system's workers are busy, "
+                            "on part of the CPU")
+    p.add_argument("--threads", default="4,8,16", help="the numbers of hardware threads to test (default 4,8,16)")
+    p.add_argument("--runs", type=int, default=2, help="launches for each number")
+    p.add_argument("--phase", type=int, default=15, help="seconds for each phase")
+    p.add_argument("--workers", type=int, help="run this many workers instead of what the engine would for that CPU")
+    p.add_argument("--scene", default="Sponza.scene")
+    p.add_argument("--folder", default=JOBLOAD_FOLDER, help="the PNG images the jobs decode (default %s)" % JOBLOAD_FOLDER)
+    p.add_argument("--nested", action="store_true", help="run off-screen, to try the test out: its timings don't count")
     p = commands.add_parser("renderdoc-capture", help="capture the next frame with RenderDoc (launch --renderdoc)")
     p.add_argument("--timeout", type=int, default=30)
 
@@ -1495,6 +1822,10 @@ def main():
             print(send("object", name=args.name))
         elif c == "realinput":
             print(send("realinput", on=args.state == "on"))
+        elif c == "jobload":
+            print(send("jobload", seconds=args.seconds, lane=args.lane, folder=args.folder))
+        elif c == "threadtest":
+            print(command_threadtest(parser, args))
         elif c == "windows":
             print(send("windows", all_windows=args.all))
         elif c == "close-window":

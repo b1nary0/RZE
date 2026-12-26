@@ -17,7 +17,7 @@ namespace Threading
 			[](const WorkerThread& worker) { return worker.IsRunning(); }));
 	}
 
-	void JobScheduler::Initialize()
+	void JobScheduler::Initialize(U32 workerCount)
 	{
 		const U32 hardwareThreadCount = std::thread::hardware_concurrency();
 		{
@@ -29,7 +29,9 @@ namespace Threading
 
 			m_isInitialized = true;
 			m_isShuttingDown = false;
-			m_workerCount = ComputeWorkerCount(hardwareThreadCount);
+			m_workerCount = workerCount == 0
+				? ComputeWorkerCount(hardwareThreadCount)
+				: std::clamp(workerCount, k_fewestWorkerCount, k_maxWorkerCount);
 		}
 
 		RZE_LOG_ARGS("Job system started: %u workers for %u hardware threads", m_workerCount, hardwareThreadCount);

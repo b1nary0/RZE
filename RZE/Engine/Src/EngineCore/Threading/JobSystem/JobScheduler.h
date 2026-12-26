@@ -39,7 +39,9 @@ namespace Threading
 		static constexpr U32 k_maxWorkerCount = 16;
 		// Hardware threads left for the OS, the graphics driver and other programs
 		static constexpr U32 k_spareThreadCount = 1;
-		static_assert(k_minWorkerCount >= 2, "Background jobs get half the workers, so there must be at least two");
+		// The fewest Initialize can be asked for. Background jobs get half the workers, so one worker would run none.
+		static constexpr U32 k_fewestWorkerCount = 2;
+		static_assert(k_minWorkerCount >= k_fewestWorkerCount, "The machine's own worker count must be one Initialize allows");
 
 	public:
 		JobScheduler();
@@ -53,8 +55,9 @@ namespace Threading
 		}
 
 	public:
-		// Starts as many workers as this machine has room for (ComputeWorkerCount)
-		void Initialize();
+		// Starts workerCount workers, limited to k_fewestWorkerCount at least and k_maxWorkerCount at most. Zero starts as
+		// many as this machine has room for (ComputeWorkerCount).
+		void Initialize(U32 workerCount = 0);
 
 		// Jobs still sitting in the queue are abandoned (never run), in-flight jobs are allowed to finish,
 		// then all worker threads are joined.

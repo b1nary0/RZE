@@ -19,6 +19,7 @@
 #include <Rendering/TextureReadback.h>
 
 #include <Utils/Platform/Filepath.h>
+#include <Utils/Platform/Folders.h>
 
 #include <RapidJSON/stringbuffer.h>
 #include <RapidJSON/writer.h>
@@ -153,10 +154,18 @@ namespace EditorHarness
 
 		m_input.Tick();
 		FinishShots();
+		FinishJobLoad();
 		for (const std::string& line : m_channel.TakeCommands())
 		{
 			RunCommand(line);
 		}
+	}
+
+	void HarnessApp::ShutDown()
+	{
+		// While the job system still runs, so the load's jobs queue no more before it stops
+		m_jobLoad.reset();
+		EditorApp::ShutDown();
 	}
 
 	void HarnessApp::RunCommand(const std::string& line)
@@ -317,6 +326,14 @@ namespace EditorHarness
 			m_input.SetRealInputBlocked(!command["on"].GetBool());
 			m_channel.Reply(MakeReply(id, ""));
 		}
+		else if (name == "jobload")
+		{
+			std::string error;
+			if (!StartJobLoad(command, id, error))
+			{
+				m_channel.Reply(MakeReply(id, error));
+			}
+		}
 		else
 		{
 			std::string error;
@@ -366,6 +383,65 @@ namespace EditorHarness
 				}));
 			shot = m_pendingShots.erase(shot);
 		}
+	}
+
+	bool HarnessApp::StartJobLoad(const rapidjson::Value& command, int64_t id, std::string& outError)
+	{
+		if (m_jobLoad != nullptr)
+		{
+			outError = "A job load is already running";
+			return false;
+		}
+		float seconds = 0.0f;
+		if (!GetNumber(command, "seconds", seconds) || seconds <= 0.0f)
+		{
+			outError = R"(jobload needs "seconds", above 0)";
+			return false;
+		}
+		const std::string lane = command.HasMember("lane") && command["lane"].IsString() ? command["lane"].GetString() : "";
+		if (lane != "foreground" && lane != "background")
+		{
+			outError = R"(jobload needs "lane": "foreground" or "background")";
+			return false;
+		}
+		if (!command.HasMember("folder") || !command["folder"].IsString())
+		{
+			outError = R"(jobload needs "folder", whose images its jobs decode, relative to the project)";
+			return false;
+		}
+		// Sorted, so each run decodes the same images in the same order
+		std::vector<Filepath> images = Folders::FindFiles(Filepath(command["folder"].GetString()), ".png");
+		if (images.empty())
+		{
+			outError = std::string("No PNG images in ") + command["folder"].GetString();
+			return false;
+		}
+
+		m_jobLoad = std::make_unique<HarnessJobLoad>(id, std::move(images));
+		m_jobLoad->Start(seconds, lane == "background" ? Threading::EJobLane::Background : Threading::EJobLane::Foreground);
+		return true;
+	}
+
+	void HarnessApp::FinishJobLoad()
+	{
+		if (m_jobLoad == nullptr || !m_jobLoad->IsFinished())
+		{
+			return;
+		}
+
+		const HarnessJobLoad::Result result = m_jobLoad->GetResult();
+		m_channel.Reply(MakeReply(m_jobLoad->GetID(), "", [&result](ReplyWriter& reply)
+			{
+				reply.Key("jobs");
+				reply.Uint(result.JobCount);
+				reply.Key("failed");
+				reply.Uint(result.FailedCount);
+				reply.Key("seconds");
+				reply.Double(result.Seconds);
+				reply.Key("workers");
+				reply.Uint(Threading::JobScheduler::Get().GetWorkerCount());
+			}));
+		m_jobLoad.reset();
 	}
 
 	bool HarnessApp::PlayInput(const std::string& name, const rapidjson::Value& command, int64_t id, std::string& outError)

@@ -241,7 +241,7 @@ downscales a 2560-wide image to 2000, so multiply what you measure by 1.28.
 
 | command | what it does |
 |---|---|
-| `launch [--harness] [--scene X.scene] [--config debug\|development\|retail] [--app Editor\|Game] [--settle 5] [--keep-imgui-ini] [--nested [--refresh 240]] [--output DP-2] [-- args...]` | Starts the app under the driver, from `_build/<config>` (`development` by default). Refuses if one is running. Backs up `RZE/Config/imgui.ini` first (below). `--harness` runs EditorHarness (above); it's the Editor's only, and can't be combined with `--renderdoc`. `--output` opens it on that monitor, and `--nested` (with `--harness`) off-screen in a KWin of its own (both below). |
+| `launch [--harness] [--scene X.scene] [--config debug\|development\|retail] [--app Editor\|Game] [--settle 5] [--keep-imgui-ini] [--nested [--refresh 240]] [--output DP-2] [--cpus 0-3,16-19] [-- args...]` | Starts the app under the driver, from `_build/<config>` (`development` by default). Refuses if one is running. Backs up `RZE/Config/imgui.ini` first (below). `--harness` runs EditorHarness (above); it's the Editor's only, and can't be combined with `--renderdoc`. `--output` opens it on that monitor, and `--nested` (with `--harness`) off-screen in a KWin of its own (both below). `--cpus` runs it on those hardware threads only; the engine still sizes its worker pool for the whole CPU, so add `-- -workers N`. |
 | `outputs` | The monitors `launch --output` takes, by KWin's name: `DP-1\t2560,0 2560x1440`. |
 | `state`, `object NAME`, `realinput on\|off` | Harness sessions only: the Editor's state (scene, modified, selection, undo, objects); one object's GUID, parent, components and transform; whether the real mouse and keyboard reach the app. |
 | `shot [--out path.png]` | With `--harness`, the frame read back from the back buffer (about 1 s, as it's encoded). Otherwise, it focuses the app and captures its client area (spectacle). |
@@ -257,6 +257,8 @@ downscales a 2560-wide image to 2000, so multiply what you measure by 1.28.
 | `log [-n 40] [--grep TEXT] [--engine]` | The app's output. A Game launched from the Editor writes here too. `--engine` reads the newest `RZE/Logs/RZELOG_*.txt` instead. |
 | `clip get`, `clip set TEXT` | The system clipboard (wl-paste, wl-copy), to check ImGui's copy and paste. |
 | `optick [--seconds 2] [--out raw.bin] [--scopes A,B] [--subtract C] [--top N] [--worst N] [--thread NAME]` | Takes an Optick capture over the network, as Optick's viewer does, and counts what arrived. Debug and Development only. With `--scopes`, also decodes it: the main thread's frames (mean, median, p95, p99) and each scope's time a frame and share of the frame; `--subtract` takes those scopes' time off each frame first (e.g. `ObjectBrowserPanel::Draw(`, whose cost grows with the scene); `--top` lists the costliest scopes, and `--worst` the longest frames with what took their time. `--thread "Render Thread"` reports on that thread instead: its frames are its batches of commands. A name matches any scope containing it, as `OPTICK_EVENT()` names scopes by signature (`void GameScene::Update()`). Launch with `-- -vsync 0`, or a fast frame measures the display's refresh. A capture now and then arrives empty (only a handshake); take it again. |
+| `jobload [--seconds 10] [--lane foreground\|background] [--folder Assets/3D/Sponza]` | Harness sessions only: keeps the job system's workers busy decoding that folder's PNG images, uploading nothing, and answers with how many it decoded. |
+| `threadtest [--threads 4,8,16] [--runs 2] [--phase 15] [--workers N] [--scene X.scene] [--nested]` | How the main and render threads do while the workers are busy (below). Linux only. |
 | `launch --renderdoc ...`, then `renderdoc-capture [--timeout 30]` | Runs the app under `renderdoccmd` (`sudo dnf install renderdoc`), then captures the next frame: presses RenderDoc's capture key (F12), waits for the `.rdc`, saves its thumbnail beside it and counts its draws, dispatches, debug groups and GL calls. Captures go to `$XDG_RUNTIME_DIR/rze-driver/renderdoc/`; open one with `qrenderdoc <file.rdc>`. |
 
 How it works, and what to know:
@@ -330,6 +332,19 @@ How it works, and what to know:
 - **A few % slower in code the change didn't touch** can be code layout: the same instructions at other addresses.
   Build both sides from clean with `CPPFLAGS=-falign-functions=64 make config=development` and compare again. If the gap
   goes, it was layout.
+- **Threads competing for the CPU:** `driver.py threadtest` launches the Editor once for each size and run, limited to
+  that many hardware threads, with the worker count the engine would choose for them (`--workers` for another). It
+  measures four phases: quiet, background jobs, foreground jobs, and foreground jobs beside a busy program. The table
+  gives frame times, how long the main and render threads were ready but had no CPU (ms a second), and jobs a second.
+  - The jobs upload nothing, so slow frames come from the threads competing, not from uploads.
+  - Run it on the desktop with nothing else building. `--nested` is only for trying the test out.
+  - It takes about 80 s a launch at the default 15 s a phase, so about 8 minutes in all.
+  - At 4 hardware threads the runs differ (foreground p99 from 6.97 to 8.48 ms over five), so two aren't enough there:
+    use `--threads 4 --runs 5 --phase 8`, and read the "p99 by run" column.
+  - It's Linux only: it needs `taskset` and the kernel's per-thread waiting times, and stops before launching if either
+    is missing. `driver.ps1` has neither `threadtest` nor `jobload` yet
+    ([RZE-401](https://linear.app/rze/issue/RZE-401)). `-workers` and EditorHarness's own `jobload` command work on both
+    platforms.
 - **An Optick capture from code** (a temporary hook in `RZE_Engine::Run`) goes before `OPTICK_FRAME("Main")`, and passes
   `force = false` to `StartCapture`, `StopCapture` and `SaveCapture`. Stop and save on separate frames: Optick keeps one
   pending state, so a save in the same frame replaces the stop.

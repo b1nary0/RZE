@@ -25,6 +25,8 @@
 #include <Rendering/Renderer.h>
 #include <Rendering/Driver/GFXDevice.h>
 
+#include <algorithm>
+
 namespace
 {
 	// Less spare time than this isn't worth handing to async operations
@@ -71,6 +73,15 @@ namespace
 		return ReadSwitch("-gpustats", true) ? Rendering::EGPUStatisticsMode::Always : Rendering::EGPUStatisticsMode::Off;
 	}
 #endif
+
+	// -workers <n>: how many workers the job system runs, e.g. to imitate a smaller CPU. Without it, zero: the job system
+	// decides.
+	U32 ReadWorkerCount()
+	{
+		int workerCount = 0;
+		CmdLine::Arguments::GetInt("-workers", workerCount);
+		return static_cast<U32>(std::max(workerCount, 0));
+	}
 
 	// How the renderer's device is made (DebugConfig.h). Validation is Debug's default, or -gfxvalidation (on) and
 	// -gfxvalidation 0 (off). -gfxliveobjects logs the graphics objects still alive at shutdown; the report comes from
@@ -262,7 +273,7 @@ void RZE_Engine::Init()
 
 		Threading::MainThreadDispatcher::Get().Initialize();
 		Debug::SetLogSink(&TraceLogLine);
-		Threading::JobScheduler::Get().Initialize();
+		Threading::JobScheduler::Get().Initialize(ReadWorkerCount());
 		m_asyncOperationManager.Initialize();
 
 		LoadEngineConfig();
