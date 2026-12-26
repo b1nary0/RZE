@@ -497,7 +497,8 @@ TEST_CASE("Code that polls a result resolved on a worker reads its whole value o
 
 TEST_CASE("No continuation is lost when a result resolves while it's being attached")
 {
-	constexpr int k_resultCount = 20000;
+	// static, as MSVC wants a local one captured to be used in a lambda, and clang rejects the capture as unused
+	static constexpr int k_resultCount = 20000;
 	const std::shared_ptr<TaskQueue> queue = std::make_shared<TaskQueue>();
 	std::vector<AsyncResultWriter<int>> writers(k_resultCount);
 
@@ -534,8 +535,9 @@ TEST_CASE("No continuation is lost when a result resolves while it's being attac
 
 TEST_CASE("Many threads resolve results while the main thread attaches and detaches: each attached continuation runs once, with its own value")
 {
-	constexpr int k_threadCount = 4;
-	constexpr int k_resultCount = 4000;
+	// static for the lambdas, as in the test above
+	static constexpr int k_threadCount = 4;
+	static constexpr int k_resultCount = 4000;
 
 	struct Entry
 	{
