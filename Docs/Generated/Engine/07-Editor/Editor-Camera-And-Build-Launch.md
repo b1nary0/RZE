@@ -84,7 +84,7 @@ sequenceDiagram
 ```
 
 - **Build Game** runs the platform's build script (`Platform::k_buildGameScript`) and stops there:
-  - **Windows:** `BuildGame.bat`, MSBuild for the Game project, as Development.
+  - **Windows:** `BuildGame.bat`, the 64-bit MSBuild for the Game through `RZE.sln`, as Development.
   - **Linux:** `BuildGame.sh`, `make config=development Game`, which builds the libraries the Game needs first, as MSBuild's project references do. It needs the Makefiles from `GenerateSolutions.sh`, and says so if they're missing.
 
   `Process::RunScript` runs it, and its stdout and stderr both stream into the Build channel through a pipe, a line at a time (`Process::OutputLines`). On Windows that's cmd with no window (`CreateProcess` with `CREATE_NO_WINDOW`), not `_popen`: the Editor has no console (it's a windowed app, see [Editor-Overview.md](Editor-Overview.md#launching)), so cmd would open a console window that takes focus for as long as the build runs. On Linux it's `/bin/sh` through `posix_spawn`, so the script needs no execute bit.

@@ -46,8 +46,9 @@ CI runs exactly this sequence on both platforms, then a smoke test of the Editor
    - Linux: `make -j$(nproc)` in `RZE/` builds Development, `config=debug` or `config=retail` the others, and
      `make Editor` one project. `RZE.make` on its own (`make -f RZE.make`) defaults to Debug, as Sharpmake writes it.
      Warnings are errors here too (`-Wall -Werror`). Executables have no extension (`_build/development/Editor`).
-   - **Just the Game:** `RZE/BuildGame.bat` on Windows finds MSBuild through `vswhere` and builds
-     `Game/_project/Game_Win64.vcxproj` as Development|x64. `RZE/BuildGame.sh` on Linux runs
+   - **Just the Game:** `RZE/BuildGame.bat` on Windows finds the 64-bit MSBuild through `vswhere` and builds
+     the Game through `RZE.sln` as Development|x64, as Visual Studio does, so neither makes the other rebuild the
+     libraries the Game and the Editor share. `RZE/BuildGame.sh` on Linux runs
      `make config=development -j$(nproc) Game`. The Editor's **Build Game** and **Launch Game** run whichever one
      belongs to the platform (see [Editor-Camera-And-Build-Launch.md](../07-Editor/Editor-Camera-And-Build-Launch.md)).
 
