@@ -20,7 +20,7 @@ RZE/                    (repo root)
     ThirdParty/          — vendored prebuilt libs and headers (SDL3, Assimp, DirectXTK, GLM, RapidJSON, ...)
     Config/, ProjectData/, Assets/, Make/, _project/, _build/
   .claude/               — the run-rze skill (Editor drivers), WindowsChecks.md
-  .ci/                   — CI: the Jenkinsfile, its step scripts, the Editor smoke test, the version reader
+  .ci/                   — CI: the Jenkinsfile, its step scripts, the Editor smoke test, the Linux asset burn
   Docs/                  — hand-written design notes + this generated knowledgebase
   DrawIO/                — original architecture diagrams (source for several diagrams reproduced here)
   Tools/                 — Sharpmake, Assimp, Optick binaries; the git hooks and version scripts

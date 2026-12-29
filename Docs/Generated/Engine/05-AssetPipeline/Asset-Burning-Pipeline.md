@@ -30,6 +30,10 @@ The offline and runtime halves share only the binary format, not code paths. Loa
 .\RZE\_build\development\SourceAssetBurner.exe <file>     # burn one source file
 ```
 
+`-flushlog`, before or after the file, writes each log line out at once. Into a file or a pipe, the last few KB are
+otherwise lost if the burner crashes. CI's Linux burn uses it
+([Building-And-Running.md](../01-GettingStarted/Building-And-Running.md#ci)).
+
 It exits with 1 if any source fails to import (including an asset it couldn't write), or if the one file given isn't
 there, so a build step (CI's burn step) fails with it. A model Assimp can't load logs Assimp's reason
 (`Failed to load model from [path]: <reason>`, or `the scene is incomplete` when Assimp flags it so). A full burn

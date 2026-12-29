@@ -176,9 +176,20 @@ the branch and the script path. The steps are `.ci/windows.ps1` and `.ci/linux.s
 |---|---|---|
 | Generate | `GenerateSolutions.bat` | `GenerateSolutions.sh` |
 | Build | `MSBuild.exe RZE/RZE.sln /m /nodeReuse:false /p:Configuration=<config> /p:Platform=x64`, from the newest Visual Studio (`vswhere`) | `make -C RZE config=<config> -j$(nproc)` |
-| Then | `UnitTests.exe`, `SourceAssetBurner.exe`, the smoke test | `UnitTests` and the smoke test under `xvfb-run` (below), `SourceAssetBurner` |
+| Then | `UnitTests.exe`, `SourceAssetBurner.exe`, the smoke test | `UnitTests` and the smoke test under `xvfb-run` (below), `SourceAssetBurner` under gdb (below) |
 | Smoke test display | The agent's desktop, on the GPU | `xvfb-run` with `SDL_VIDEO_DRIVER=x11` (1600x900 client). OpenGL 4.6 core from Mesa's D3D12 driver, on the same GPU through WSL |
 | Archive | `.zip` without `.lib`/`.exp`/`.map`/`.log`. The `.pdb` files stay in, to debug a crash of that exact build | `.tar.gz` without `.a`/`.log`. The debug information is in the programs |
+
+**A crash in the Linux burn** leaves evidence. `.ci/scripts/burn.py` runs the burner under gdb, because a burn once ended
+with a damaged heap that nothing could repeat, and the build machine keeps no core dumps of its own. After a crash, the
+build's `results/linux-<config>/burn` holds:
+- `gdb.log`, the backtrace with locals, and `core.gz`, the memory dump, with the `SourceAssetBurner` that crashed;
+- `burn.log`, what it logged up to the crash, and `system.txt`, the library versions, kernel and CPU;
+- `summary.txt`, how many of 20 more burns failed too, and `valgrind.log`, one more burn under valgrind.
+
+The step fails however the later burns go. The evidence goes with the build's archives, which only the last 10 builds
+keep: mark the build "Keep this build forever", or download it. The build machine's Fedora needs `gdb` and `valgrind`
+(`sudo dnf install gdb valgrind`). Without gdb the burn runs as usual and logs that a crash would leave nothing.
 
 Each platform's configurations that passed go into one archive, `RZE-v<version>-build<build number>-<commit>-<platform>`
 (e.g. `RZE-v0.10.2-build10-ced5ffc7-windows.zip`), with the first 8 characters of the commit hash:
