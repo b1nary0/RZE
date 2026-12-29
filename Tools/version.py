@@ -9,7 +9,7 @@
 
 The version lives in RZE/Engine/Src/EngineCore/Version.cpp, as three lines "constexpr int k_<part> = <number>;". A
 commit that changes shipped behaviour carries the user's call as a line in its message, "Bump: minor" or "Bump: patch"
-(.claude/workflow/linear.md, "The version").
+(.claude/workflow/commit.md, "The version").
 
 The pending version is the upstream's version, bumped by the largest call among the commits not pushed yet: any minor
 is MINOR + 1 and PATCH 0, only patch is PATCH + 1. So numbers move once per push, however many landings wait for it

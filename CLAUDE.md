@@ -96,7 +96,7 @@ driving the editor are covered by the `run-rze` skill (`.claude/skills/run-rze/`
   `Bump: patch`), and each landing runs `Tools/version.py sync`, which sets the version the next push will publish
   (the upstream's, bumped by the largest unpushed call). A pre-push hook checks it, and a merge driver keeps the higher
   version when a rebase meets two changes to it (GenerateSolutions turns both on).
-  The rule is in `.claude/workflow/linear.md` ("The version"). Git tags only for milestones the user names.
+  The rule is in `.claude/workflow/commit.md` ("The version"). Git tags only for milestones the user names.
 - **Logs:** every Editor/Game run writes `RZE/Logs/RZELOG_<dd-mm-yyyy>_<hh-mm-ss>.txt`. For temporary instrumentation,
   use `RZE_LOG_ARGS` and read the newest file. Don't add ad-hoc file logging.
 - **`RZE/Config/imgui.ini` is the local Editor layout**: untracked, and without it the Editor builds the default
@@ -116,14 +116,14 @@ driving the editor are covered by the `run-rze` skill (`.claude/skills/run-rze/`
 ## Working together
 
 - **Issues run as lanes by default**: one worktree, tab and session per Linear issue (the `lanes` skill). The workflow
-  skills (`lanes`, `work-graph`, `linear`, `verify`, `audit`, `coordinate`) come from the shared `rz` plugin; RZE's own
+  skills (`work-issue`, `lanes`, `work-graph`, `linear`, `verify`, `commit`, `audit`, `coordinate`) come from the shared `rz` plugin; RZE's own
   settings, Linear conventions and lane rules are in `.claude/workflow/`. If the plugin's skills (`/rz:setup`,
   `/rz:linear`) aren't available, tell the user, and offer the steps in `.claude/workflow/SETUP.md`.
 - **One item at a time** in each session or lane. After each item: build, verify, and report results (with numbers when relevant). Then give
   that item's commit subject and description, ending with the Co-Authored-By line, and wait. **Never commit without
   being told to.** "commit" or "committed" in reply means make the commit yourself, then check `git log -1`. In its
   own worktree (a lane, or a coordinator's small issue) that commit stays on its branch: only **"land"** rebases and
-  fast-forwards it onto the base (`linear.md`, steps 6 and 7). Once it's committed (in a worktree: landed), ask to
+  fast-forwards it onto the base (the `commit` skill). Once it's committed (in a worktree: landed), ask to
   start the next item, with that item's plan in implementation order in the same message.
 - **Questions are prompts with options**, the recommended one first, and always one to say or hear more. Each makes
   sense on its own.

@@ -19,24 +19,9 @@ Specs in Docs/Plans/ are gitignored, so your worktree doesn't have them: read th
 
 3. The run-rze skill (.claude/skills/run-rze/SKILL.md, the section for your platform), for building and driving the editor.
 
-## Report
-
-- Ask the user to call the version bump, MINOR, PATCH or none, as a prompt with your recommendation (linear.md, "The version"), and put the call in the description as a `Bump: minor` or `Bump: patch` line directly above the Co-Authored-By line, where git reads it as a trailer (none: no line). If the commit changes only tests, tools, CI or docs, don't ask: say "no bump: tests, tools or docs only".
-- In the same prompt, recommend whether the commit carries `CI: skip` (linear.md, "Skipping the CI build"), unless Jenkins already skips it by path.
-
-## Commit
-
-- One commit in RZE's style, `<Area>: <subject>` (no issue ID in the subject), whose description ends with a link to the issue, then a last paragraph of the user's `Bump:` and `CI: skip` lines (if any) and the Co-Authored-By line you're given.
-
-## Before the fast-forward
-
-- Rebuild and rerun the tests once (verify.md, stages 1 and 2: the rerun before landing).
-- Set the pending version: `python3 Tools/version.py sync --base {{BASE}} --amend` (`python` on Windows; linear.md, "The version"). It puts the version the next push will publish into your commit, or says it stays. Rebuild if it changed (it recompiles one file). Never edit `Version.cpp` by hand.
-
 ## After landing
 
-- The Result note also gives the call and the version: `**Result (date, <hash>, bump: minor|patch|none, v<version>):**`.
-- Ask whether to update Docs/Generated/Engine, naming the pages likely affected. The lane isn't free until that's answered and done.
+- The lane isn't free until the question about Docs/Generated/Engine (commit.md) is answered and done.
 
 ## Rules
 

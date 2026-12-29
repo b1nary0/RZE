@@ -15,7 +15,7 @@ file; never stage, stash or restore them.
 
 Small means a few files, no new module, no change to the architecture, and about one short sitting. Its lighter verification
 is in `verify.md`. Each small issue still gets its own bump call, its own commit and its
-own `version.py sync` at landing (`linear.md`, "The version").
+own `version.py sync` at landing (`commit.md`).
 
 ## Overlap hints for planning
 
