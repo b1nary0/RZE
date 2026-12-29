@@ -31,7 +31,8 @@ The editor check. On Linux, off-screen so lanes don't fight over the desktop:
 ```
 
 On Windows, `driver.ps1 launch -Harness -Scene <scene>`, which leaves the real cursor and focus alone (the `run-rze` skill).
-**One lane at a time there:** the Windows driver keeps one session and one imgui.ini backup for the whole machine. Before `launch`, `driver.ps1 alive` must say `not running`; if it doesn't, another lane is using it: wait, and never `quit` a session you didn't start.
+
+**One lane at a time, on both platforms:** each driver keeps one session and one imgui.ini backup for the whole machine. Before `launch`, the driver's `alive` must say `not running`; if it doesn't, another lane is using it: wait. Never `quit` or `close` a session you didn't start, even when the driver's error suggests it.
 
 Take screenshots of the change (read each one), then close. The driver backs up and restores imgui.ini. No side-by-side with the base is required; take one only when the user asks or the change is a visual comparison.
 
