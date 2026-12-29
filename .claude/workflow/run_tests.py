@@ -30,6 +30,8 @@ from test_progress import Progress, exit_code  # noqa: E402
 FINISHED = re.compile(r"^\d+(\.\d+)? s: ")  # --duration=true: one line per finished test case
 # doctest's per-case header lines; the location is "file:9:", or "file(9):" when built with MSVC
 HEADER = re.compile(r"^(=+|\S+(:\d+|\(\d+\)):|TEST CASE:.*|\s*)$")
+# On Windows doctest catches a crash, prints this and exits with 1, as for a failed test
+CRASHED = re.compile(r"FATAL ERROR: test case CRASHED: (SIGSEGV)?")
 COUNT = re.compile(r"passing the current filters: (\d+)")
 
 
@@ -80,7 +82,9 @@ def main():
             proc = subprocess.Popen([exe, "--duration=true", *name_filter(args.tests)], stdout=subprocess.PIPE,
                                     stderr=subprocess.STDOUT, text=True, errors="replace")
             block = []  # the current test case's lines, held until we know it has more than its header
+            crash = None
             for line in proc.stdout:
+                crash = crash or CRASHED.search(line)
                 if FINISHED.match(line):
                     progress.step(name=FINISHED.sub("", line).strip())
                     if args.verbose or any(not HEADER.match(l.rstrip("\n")) for l in block):
@@ -94,6 +98,8 @@ def main():
                     block.append(line)
             sys.stdout.writelines(block)  # the summary after the last test case
             code = proc.wait()
+            if code == 1 and crash:
+                code = 0xC0000005 if crash.group(1) else 3  # an access violation's code, or abort's
             if code not in (0, 1):  # not doctest's own: it crashed, or something ended it
                 sys.stdout.flush()
                 sys.exit(exit_code(code))
