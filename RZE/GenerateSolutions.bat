@@ -3,6 +3,7 @@
 @rem repository) and not on CI (CI set, as most CI systems and RZE's Jenkinsfile do). A core.hooksPath set to another
 @rem folder is left alone, with a warning.
 @setlocal
+@cd /d "%~dp0"
 @set "ROOT=%~dp0.."
 @if not defined CI call :GitHooks
 "../Tools/Sharpmake/Sharpmake.Application.exe" "/sources('RZE.sharpmake.cs')"
