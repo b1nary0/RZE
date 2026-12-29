@@ -25,7 +25,7 @@ case "$STEP" in
         # The "Real device" tests need a display, as the smoke test does
         export SDL_VIDEO_DRIVER=x11
         exec xvfb-run -a -s "-screen 0 1920x1080x24" "./RZE/_build/$CONFIG/UnitTests" --reporters=junit --out="$RESULTS/unittests.xml" ;;
-    burn) exec "./RZE/_build/$CONFIG/SourceAssetBurner" ;;
+    burn) exec python3 .ci/scripts/burn.py --config "$CONFIG" --out "$RESULTS/burn" ;;
     smoke)
         export SDL_VIDEO_DRIVER=x11
         exec xvfb-run -a -s "-screen 0 1920x1080x24" python3 .ci/scripts/editor_smoke.py --config "$CONFIG" --out "$RESULTS/smoke" ;;
