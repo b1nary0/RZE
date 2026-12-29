@@ -2,19 +2,19 @@
 """Run RZE's UnitTests (doctest) N times, reporting progress for the lane's tab.
 
 From the worktree root, after the build (verify.md, stage 1):
-    python3 /home/JPOD/dev/RZE/.claude/workflow/run_tests.py --runs 1 [-v] [--config development] [TEST ...]
+    python3 .claude/workflow/run_tests.py --runs 1 [-v] [--config development] [TEST ...]
 
 Each run starts RZE/_build/<config>/UnitTests (UnitTests.exe on Windows) with --duration=true, which
 prints one "<seconds> s: <name>" line as each test case finishes; those lines are counted. The
 total comes from UnitTests --count. TESTs select test cases by name, as doctest's -tc does
 (wildcards allowed, e.g. "*Undo*"). Progress (test cases finished out of the total, across all
-runs, and the run it's on) goes through the lanes skill's test_progress.py, which the lane watch
+runs, and the run it's on) goes through test_progress.py, beside this file, which the lane watch
 shows on the lane's tab; outside a lane it just runs the tests. --duration=true makes doctest print a
 header block (separator, file:line, "TEST CASE:") before every test case; without -v, a block is
 printed only when it holds more than that (a failure, or the engine's own log lines), and the
 duration lines are left out. Exit code 0 only if every run passed.
 
-Per repository (RZE), never synced. RZGit's runner has the same interface.
+The shared workflow's runners have one interface: --runs, -v and test names.
 """
 import argparse
 import os
@@ -23,7 +23,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "skills" / "lanes"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_progress import Progress  # noqa: E402
 
 FINISHED = re.compile(r"^\d+(\.\d+)? s: ")  # --duration=true: one line per finished test case

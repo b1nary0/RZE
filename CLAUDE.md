@@ -116,9 +116,9 @@ driving the editor are covered by the `run-rze` skill (`.claude/skills/run-rze/`
 ## Working together
 
 - **Issues run as lanes by default**: one worktree, tab and session per Linear issue (the `lanes` skill). The workflow
-  skills (`lanes`, `work-graph`, `linear`, `sync-workflow`, `verify`, `audit`, `coordinate`) are shared with the
-  other repositories that use them (kept in step by `sync-workflow`); RZE's own settings, Linear conventions and lane
-  prompt are in `.claude/workflow/`.
+  skills (`lanes`, `work-graph`, `linear`, `verify`, `audit`, `coordinate`) come from the shared `rze` plugin; RZE's own
+  settings, Linear conventions and lane rules are in `.claude/workflow/`. If the plugin's skills (`/rze:setup`,
+  `/rze:linear`) aren't available, tell the user, and offer the steps in `.claude/workflow/SETUP.md`.
 - **One item at a time** in each session or lane. After each item: build, verify, and report results (with numbers when relevant). Then give
   that item's commit subject and description, ending with the Co-Authored-By line, and wait. **Never commit without
   being told to.** "commit" or "committed" in reply means make the commit yourself, then check `git log -1`. In its

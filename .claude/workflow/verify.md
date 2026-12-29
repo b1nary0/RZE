@@ -1,10 +1,10 @@
 # Verify: RZE
 
-Read by the `verify` skill (`.claude/skills/verify/SKILL.md`), which holds the general rules and the order of the stages. Per repository, never synced. Building and driving the editor are covered by the `run-rze` skill (`.claude/skills/run-rze/SKILL.md`, its Linux section). CLAUDE.md's rules apply throughout (both platforms must build, no `git stash`, scoped restores, imgui.ini).
+Read by the `verify` skill, which holds the general rules and the order of the stages. Building and driving the editor are covered by the `run-rze` skill (`.claude/skills/run-rze/SKILL.md`, the section for your platform). On Windows, write `python` for `python3`. CLAUDE.md's rules apply throughout (both platforms must build, no `git stash`, scoped restores, imgui.ini).
 
 ## 1. Build
 
-The Linux Development build, warnings as errors:
+The Development build, warnings as errors. On Windows, the MSBuild command under "Build" in the `run-rze` skill. On Linux:
 
 ```
 make -C RZE -j"$(nproc)"
@@ -17,18 +17,21 @@ After restoring a file from a scratchpad copy, `touch` it before building, or th
 The runner, which runs UnitTests N times and shows the count on a lane's tab:
 
 ```
-python3 /home/JPOD/dev/RZE/.claude/workflow/run_tests.py --runs 1
+python3 .claude/workflow/run_tests.py --runs 1
 ```
 
 Exit code 0 means every run passed. Name test cases to run only those (`run_tests.py "*Undo*"`, as doctest's `-tc`); `-v` also prints each test case's duration. N is 1 for a full check, for a small issue, and for the rerun after rebasing, before landing.
 
 ## 3. Compare with base
 
-The editor check, off-screen so lanes don't fight over the desktop:
+The editor check. On Linux, off-screen so lanes don't fight over the desktop:
 
 ```
 .claude/skills/run-rze/driver.py launch --harness --nested --scene <scene>
 ```
+
+On Windows, `driver.ps1 launch -Harness -Scene <scene>`, which leaves the real cursor and focus alone (the `run-rze` skill).
+**One lane at a time there:** the Windows driver keeps one session and one imgui.ini backup for the whole machine. Before `launch`, `driver.ps1 alive` must say `not running`; if it doesn't, another lane is using it: wait, and never `quit` a session you didn't start.
 
 Take screenshots of the change (read each one), then close. The driver backs up and restores imgui.ini. No side-by-side with the base is required; take one only when the user asks or the change is a visual comparison.
 
@@ -44,8 +47,8 @@ none required today (RZE's workflow doesn't ask for them). When you do one, run 
 
 ## 6. Other platforms
 
-This machine builds Linux only. Name what Windows needs checked: DX11 paths, and MSVC-only rules in CLAUDE.md (for example no `[[maybe_unused]]` on a range-for variable). Windows checks are issues under the check parents (see `linear.md`).
+A lane builds only the platform it's on. Name what the other needs checked. For Windows: DX11 paths, and MSVC-only rules in CLAUDE.md (for example no `[[maybe_unused]]` on a range-for variable). For Linux: OpenGL paths, clang's warnings, and file names' case. Windows checks are issues under the check parents (see `linear.md`).
 
 ## 7. Report
 
-The Result note, before the Notes: what was done, changes from the Decisions, and the results, with numbers when relevant (build, UnitTests, screenshots read, what Windows needs checked). Then give the commit subject and description, and wait.
+The Result note, before the Notes: what was done, changes from the Decisions, and the results, with numbers when relevant (build, UnitTests, screenshots read, what the other platform needs checked). Then give the commit subject and description, and wait.

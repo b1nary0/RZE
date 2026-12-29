@@ -1,7 +1,6 @@
 # Linear conventions: RZE (team RZE)
 
-Per repository, never synced. The shared rules (archiving, the API key, views, editing quirks) are in
-`.claude/skills/linear/SKILL.md`. Linear is the source of truth for RZE tasks.
+The shared rules (archiving, the API key, views, editing quirks) are in the `linear` skill. Linear is the source of truth for RZE tasks.
 
 **Workspace and teams**
 - The workspace is `rze` (urlKey `rze`). Team **RZE**, key `RZE`. Issue identifiers `RZE-<n>` are assigned by Linear.

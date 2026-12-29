@@ -1,6 +1,6 @@
 # Audit: RZE
 
-Read by the `audit` skill (`.claude/skills/audit/SKILL.md`), which holds the method. Per repository, never synced. It points at the rules instead of copying them.
+Read by the `audit` skill, which holds the method. It points at the rules instead of copying them.
 
 ## Principles
 

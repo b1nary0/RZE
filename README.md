@@ -26,6 +26,8 @@
 5) Start the Editor or the Game: `./_build/development/Editor` or `./_build/development/Game`, optionally with
    `-scene Sponza.scene`
 
+To work on RZE with Claude Code, follow [the workflow's setup](.claude/workflow/SETUP.md).
+
 To build, debug and get IntelliSense in VS Code, open `Tools/Linux/VSCode/RZE.code-workspace` (see the README there).
 
 

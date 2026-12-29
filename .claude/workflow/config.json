@@ -1,0 +1,12 @@
+{
+  "workflowVersion": "0.2.0",
+  "linear": {
+    "workspace": "rze",
+    "team": "RZE",
+    "archiveSweep": true
+  },
+  "lanes": {
+    "default": true,
+    "testRuns": "[/\\\\]UnitTests(\\.exe)?\\b|run_tests\\.py"
+  }
+}

@@ -1,10 +1,10 @@
 """A lane's test-run progress, for the lane watch (lanes skill, "Test runs").
 
-A repository's test runner (named in its repo.md "Test runs" row) imports this and reports as it
+The shared workflow's starter file. A repository's test runner (lanes.testRuns in config.json) imports this and reports as it
 goes; the watch shows it as the lane tab's progress bar and its "<ID> · <run>/<runs> · <percent>%"
 label. Outside a lane (no LANE_DIR / LANE_NAME) it does nothing, so a runner works anywhere.
 
-    sys.path.insert(0, str(<repo>/.claude/skills/lanes))
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
     from test_progress import Progress
 
     with Progress(total=tests_per_run * runs, runs=runs) as progress:
