@@ -1,12 +1,12 @@
 # Setting up RZE
 
-For a person, or for Claude (`/rze:setup` follows this file).
+For a person, or for Claude (`/rz:setup` follows this file).
 
 ## The shared workflow
 
 1. Install [Claude Code](https://code.claude.com/docs), Git and Python 3.10 or later.
-2. In a terminal: `claude plugin install rze --marketplace b1nary0/rze-workflow`
-3. In this repository, start `claude` and run `/rze:setup`. It checks what's missing and asks for your own settings.
+2. In a terminal: `claude plugin install rz --marketplace b1nary0/rz-workflow`
+3. In this repository, start `claude` and run `/rz:setup`. It checks what's missing and asks for your own settings.
 
 ## This repository
 

@@ -1,5 +1,5 @@
 <!-- What RZE adds to the shared lane prompt (the `lanes` skill). To see the result:
-rze-workflow lane start RZE-1 --dir . --dry-run -->
+rz-workflow lane start RZE-1 --dir . --dry-run -->
 
 ## About
 
