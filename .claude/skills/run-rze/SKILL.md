@@ -18,7 +18,8 @@ the state between calls.
 
 ## Build
 
-From the repo root, in this order:
+`rz-workflow setup` does all of this, and `rz-workflow build` only the build, on Windows and Linux. By hand, from the repo
+root, in this order:
 
 ```powershell
 Push-Location RZE; & .\GenerateSolutions.bat; Pop-Location

@@ -22,7 +22,7 @@ own `version.py sync` at landing (`linear.md`, "The version").
 Issues that edit these overlap and must rebase carefully:
 - the Rendering module and its stages, `GraphicsLayouts.h`, the shaders of one stage
 - `EditorStyle` and the editor framework (`UI/Framework`), the same editor panel
-- Sharpmake files (`*.sharpmake.cs`): any lane that adds or removes a source file reruns `GenerateSolutions.sh`
+- Sharpmake files (`*.sharpmake.cs`): any lane that adds or removes a source file reruns `rz-workflow do generate`
 - `Docs/Generated/Engine` pages
 
 Builds are heavy: each lane's worktree has its own `_build`, and parallel builds share the CPU. Keep N low (2–3)

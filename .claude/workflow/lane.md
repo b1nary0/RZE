@@ -7,14 +7,11 @@ RZE is a C++17 engine with a Dear ImGui editor, RZEStudio: DX11 on Windows, Open
 
 ## Setting up the worktree
 
-Generated projects and ProjectData are gitignored, so a new worktree has neither. From your worktree root, generate, build Development and burn the assets:
+Generated projects and ProjectData are gitignored, so a new worktree has neither. `rz-workflow setup` generates, builds Development and burns the assets. After that, `rz-workflow build` builds.
 
-- **Linux:** `(cd RZE && ./GenerateSolutions.sh)`, then `make -C RZE -j"$(nproc)"`, then `./RZE/_build/development/SourceAssetBurner`
-- **Windows:** the commands under "Build" in the run-rze skill
+Generate again (`rz-workflow do generate`) after adding or removing a source file. Other lanes build at the same time, so builds are slower than usual.
 
-Generate again after adding or removing a source file. Other lanes build at the same time, so builds are slower than usual.
-
-Every UnitTests run goes through the runner, including targeted runs while building (name the test cases, as doctest's -tc), so your tab shows the count: `python3 .claude/workflow/run_tests.py --runs 1 [-v] ["<test case>" ...]` (`python` on Windows). Never start UnitTests directly.
+Every UnitTests run goes through the runner, including targeted runs while building (name the test cases, as doctest's -tc), so your tab shows the count: `rz-workflow test --runs 1 [-v] ["<test case>" ...]`. Never start UnitTests directly.
 
 Specs in Docs/Plans/ are gitignored, so your worktree doesn't have them: read them from {{MAIN}}/Docs/Plans/. Write a new spec there only if the user asks, and never commit it.
 

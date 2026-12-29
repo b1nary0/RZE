@@ -1,5 +1,5 @@
 {
-  "workflowVersion": "0.2.0",
+  "workflowVersion": "0.5.0",
   "linear": {
     "workspace": "rze",
     "team": "RZE",
@@ -8,5 +8,18 @@
   "lanes": {
     "default": true,
     "testRuns": "[/\\\\]UnitTests(\\.exe)?\\b|run_tests\\.py"
+  },
+  "commands": {
+    "setup": [".claude/workflow/dev.py", "setup"],
+    "build": [".claude/workflow/dev.py", "build"],
+    "test": [".claude/workflow/run_tests.py"],
+    "run": {
+      "command": [".claude/workflow/dev.py", "run"],
+      "exclusive": true,
+      "running": [".claude/workflow/dev.py", "running"],
+      "stop": [".claude/workflow/dev.py", "close"],
+      "skill": "run-rze"
+    },
+    "generate": [".claude/workflow/dev.py", "generate"]
   }
 }
