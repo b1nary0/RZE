@@ -11,6 +11,8 @@
 #include <Utils/DebugUtils/Debug.h>
 #include <Utils/Threading.h>
 
+#include <iostream>
+
 int main(int argc, char** argv)
 {
 #ifdef RZE_ASSERTS_ENABLED
@@ -21,6 +23,9 @@ int main(int argc, char** argv)
 	Threading::SetMainThread();
 	Threading::MainThreadDispatcher::Get().Initialize();
 	RZE_Application::RegisterEngineComponents();
+
+	// So that a hang or a crash doesn't take the last results with it when the output goes to a pipe
+	std::cout << std::unitbuf;
 
 	doctest::Context context(argc, argv);
 	return context.run();

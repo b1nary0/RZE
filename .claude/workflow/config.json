@@ -1,5 +1,5 @@
 {
-  "workflowVersion": "0.5.0",
+  "workflowVersion": "0.6.0",
   "linear": {
     "workspace": "rze",
     "team": "RZE",
@@ -12,7 +12,10 @@
   "commands": {
     "setup": [".claude/workflow/dev.py", "setup"],
     "build": [".claude/workflow/dev.py", "build"],
-    "test": [".claude/workflow/run_tests.py"],
+    "test": {
+      "command": [".claude/workflow/run_tests.py"],
+      "limits": {"stallMinutes": 5, "memoryGB": 6}
+    },
     "run": {
       "command": [".claude/workflow/dev.py", "run"],
       "exclusive": true,

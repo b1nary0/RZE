@@ -2,7 +2,7 @@
 """Run RZE's UnitTests (doctest) N times, reporting progress for the lane's tab.
 
 From the worktree root, after the build (verify.md, stage 1):
-    python3 .claude/workflow/run_tests.py --runs 1 [-v] [--config development] [TEST ...]
+    rz-workflow test --runs 1 [-v] [--config development] [TEST ...]
 
 Each run starts RZE/_build/<config>/UnitTests (UnitTests.exe on Windows) with --duration=true, which
 prints one "<seconds> s: <name>" line as each test case finishes; those lines are counted. The
@@ -13,7 +13,7 @@ runs, and the run it's on) goes through test_progress.py, beside this file, whic
 shows on the lane's tab; outside a lane it just runs the tests. --duration=true makes doctest print a
 header block (separator, file:line, "TEST CASE:") before every test case; without -v, a block is
 printed only when it holds more than that (a failure, or the engine's own log lines), and the
-duration lines are left out. Exit code 0 only if every run passed.
+duration lines are left out. Exit code 0 only if every run passed; a crash ends the runs at once.
 
 The shared workflow's runners have one interface: --runs, -v and test names.
 """
@@ -25,7 +25,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from test_progress import Progress  # noqa: E402
+from test_progress import Progress, exit_code  # noqa: E402
 
 FINISHED = re.compile(r"^\d+(\.\d+)? s: ")  # --duration=true: one line per finished test case
 # doctest's per-case header lines; the location is "file:9:", or "file(9):" when built with MSVC
@@ -82,7 +82,7 @@ def main():
             block = []  # the current test case's lines, held until we know it has more than its header
             for line in proc.stdout:
                 if FINISHED.match(line):
-                    progress.step()
+                    progress.step(name=FINISHED.sub("", line).strip())
                     if args.verbose or any(not HEADER.match(l.rstrip("\n")) for l in block):
                         sys.stdout.writelines(block)
                     if args.verbose:
@@ -93,7 +93,11 @@ def main():
                 else:
                     block.append(line)
             sys.stdout.writelines(block)  # the summary after the last test case
-            if proc.wait() != 0:
+            code = proc.wait()
+            if code not in (0, 1):  # not doctest's own: it crashed, or something ended it
+                sys.stdout.flush()
+                sys.exit(exit_code(code))
+            if code:
                 failed.append(run)
     print(f"=== {args.runs - len(failed)} of {args.runs} runs passed"
           + (f"; failed: {', '.join(map(str, failed))}" if failed else ""), flush=True)
