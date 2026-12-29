@@ -28,7 +28,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_progress import Progress  # noqa: E402
 
 FINISHED = re.compile(r"^\d+(\.\d+)? s: ")  # --duration=true: one line per finished test case
-HEADER = re.compile(r"^(=+|\S+:\d+:|TEST CASE:.*|\s*)$")  # doctest's per-case header lines
+# doctest's per-case header lines; the location is "file:9:", or "file(9):" when built with MSVC
+HEADER = re.compile(r"^(=+|\S+(:\d+|\(\d+\)):|TEST CASE:.*|\s*)$")
 COUNT = re.compile(r"passing the current filters: (\d+)")
 
 
