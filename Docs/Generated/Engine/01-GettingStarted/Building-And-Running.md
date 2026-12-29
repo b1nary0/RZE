@@ -154,7 +154,7 @@ the branch and the script path. The steps are `.ci/windows.ps1` and `.ci/linux.s
   sees one, so it builds only what was pushed, and only that branch. Pull requests and other branches aren't built.
   One build runs at a time; pushes made during a build are built after it.
 - **Skipped commits:** polling ignores a commit that only changes `Docs/`, Markdown files or `.claude/`, and one whose
-  message has a line `CI: skip` (the trailer, beside `Bump:`; `.claude/workflow/linear.md`, "Skipping the CI build",
+  message has a line `CI: skip` (the trailer, beside `Bump:`; `.claude/workflow/commit.md`, "Skipping the CI build",
   says when). A push builds if any of its commits isn't ignored, and "Build Now" always builds. Both rules are the
   checkout step's `MessageExclusion` and `PathRestriction` in the Jenkinsfile; a change to them takes effect from the
   build after the one that brings it. Polling with them reads the agent's workspace, so while the agent is offline,

@@ -8,12 +8,12 @@ with real mouse and keyboard input and client-area PNG screenshots. Each call do
 the state between calls.
 
 - **Windows:** `.claude/skills/run-rze/driver.ps1`: user32 input, or EditorHarness with `launch -Harness`. The sections below, up to **Linux**, are Windows'.
-  Paths are relative to the repo root (`C:\dev\RZE`); the commands are PowerShell 5.1.
+  Paths are relative to the repo root; the commands are PowerShell 5.1.
 - **Linux (KDE Plasma, Wayland):** `.claude/skills/run-rze/driver.py`, with the same commands. See **Linux** at the end.
 
 ## Prerequisites
 
-- Visual Studio with the C++ workload. This was verified with VS 18 Community, MSBuild at `C:\Program Files\Microsoft Visual Studio\18\Community\MSBuild\Current\Bin\MSBuild.exe`.
+- Visual Studio with the C++ workload. This was verified with VS 18 Community. **Build** below finds its MSBuild with `vswhere`.
 - An interactive desktop session. The driver moves the real cursor and steals focus, so don't use the machine while it runs.
 
 ## Build
@@ -156,10 +156,12 @@ Open `RZE\RZE.sln` in Visual Studio, set **Editor** as the startup project, and 
 
 ## Test
 
-The solution builds `UnitTests.exe` (doctest). Run it after any Editor or Engine change:
+The solution builds `UnitTests` (doctest). Run it after any Editor or Engine change, on Windows and Linux, with the Bash
+tool and through the runner, which adds the time and memory limits. Never start it directly:
 
-```powershell
-& .\RZE\_build\development\UnitTests.exe    # exit code 0 = all passed; -tc="Undo*" runs matching test cases
+```bash
+rz-workflow test --runs 1            # exit code 0 = every run passed
+rz-workflow test --runs 1 "Undo*"    # only the matching test cases; --config debug or retail for another build
 ```
 
 It covers the undo history, parking, copy snapshots, selection, interaction tracking and the property registry, with no running engine. CI (the Jenkins job `RZE`) runs it in every configuration after the build, on Windows and Linux. Anything that needs a window or the renderer (selection restore, the main camera, rendering) still means building, then driving the editor as above.
@@ -195,8 +197,9 @@ From the repo root:
 (cd RZE && ./GenerateSolutions.sh)              # again after adding or removing any source file
 make -C RZE -j"$(nproc)"                        # Development; config=debug or config=retail for the others
 ./RZE/_build/development/SourceAssetBurner      # once after cloning; about 4 s
-./RZE/_build/development/UnitTests              # exit code 0 = all passed
 ```
+
+Then run the unit tests as in **Test** above.
 
 Setup (once): `sudo dnf install clang lld make dotnet-sdk-10.0 SDL3-devel libshaderc-devel assimp-devel`, as in the README.
 Warnings are errors (`-Werror`), as on Windows.

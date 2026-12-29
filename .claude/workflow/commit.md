@@ -33,8 +33,8 @@ The skill's rule, with these differences. RZE has one version for the whole repo
 - **A commit that changes only tests, tools, CI or docs has no call**, and isn't asked about: the Report says "no
   bump: tests, tools or docs only". Neither has a commit with no issue (workflow, skill syncs).
 - **A push is checked.** The pre-push hook (`Tools/git-hooks/pre-push`) refuses one whose tip is below its pending
-  version, e.g. a hand commit with a call that never went through a landing. Then run `python3 Tools/version.py sync`
-  on that branch (a commit of its own) and push again.
+  version, e.g. a hand commit with a call that never went through a landing. Then run `rz-workflow version sync` on
+  that branch (a commit of its own) and push again.
 - **Two changes to the version never conflict:** `Version.cpp`'s merge driver (`Tools/version-merge.sh`, in
   `.gitattributes`) keeps the higher one. GenerateSolutions turns the hook and the driver on in each clone
   (`core.hooksPath`, `merge.rze-version`); lane worktrees share the main checkout's settings.

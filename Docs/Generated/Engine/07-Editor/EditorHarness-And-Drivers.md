@@ -341,11 +341,11 @@ steps and what to expect), under five parents, RZE-225 for the harness checks an
 sessions that need someone at the machine. Windows-only work items are issues in the same project.
 
 `.claude/WindowsChecks.md` is how to run them: pull, the steps every run starts with (build all three configurations,
-the unit tests, a burn and a smoke run of the Editor), then the open check issues in order, and notes about the
-Windows machine. Claude on Windows reads and comments on the issues through the Linear MCP server, so that machine
+the unit tests, a burn and a smoke run of the Editor), then the open check issues in order, and a few notes for
+running them. Claude on Windows reads and comments on the issues through the Linear MCP server, so that machine
 needs it set up. It records each result as a comment on its issue and leaves the issue open; on Linux, Claude reads the
 comments, closes the checks that passed and turns failures into work items. A check is added with each change that
-affects Windows. Results from before the checks moved to Linear (2026-11-14) are at the end of the file.
+affects Windows. Results from before the checks moved to Linear (2026-11-14) are in the file's git history.
 
 ## Key files
 

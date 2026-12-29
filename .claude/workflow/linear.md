@@ -6,7 +6,8 @@ The shared rules (writing an issue, its state at each step, archiving, the API k
 - The workspace is `rze` (urlKey `rze`). Team **RZE**, key `RZE`. Issue identifiers `RZE-<n>` are assigned by Linear.
 - Other teams in the workspace aren't worked from here.
 - Projects: Rendering, RZEStudio, Asset Pipeline, GameObject infrastructure, Cleanup, Claude Cleanup, MeshEditor,
-  Linux, Windows, Engine Core, Build, Test.
+  Linux, Windows, Engine Core, Build, Test, Claude Workflow (the shared `rz` plugin, and how Claude sessions work on
+  RZE and RZGit).
 
 ## Writing an issue
 
