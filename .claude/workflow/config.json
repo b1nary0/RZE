@@ -1,5 +1,5 @@
 {
-  "workflowVersion": "0.7.0",
+  "workflowVersion": "0.8.0",
   "linear": {
     "workspace": "rze",
     "team": "RZE",
@@ -24,5 +24,12 @@
       "skill": "run-rze"
     },
     "generate": [".claude/workflow/dev.py", "generate"]
+  },
+  "landing": {"checks": ["generate", "build", "test"]},
+  "version": {
+    "file": "RZE/Engine/Src/EngineCore/Version.cpp",
+    "pattern": "^\\s*constexpr int k_major = (?P<major>\\d+);\\s+constexpr int k_minor = (?P<minor>\\d+);\\s+constexpr int k_patch = (?P<patch>\\d+);$",
+    "hooks": "Tools/git-hooks",
+    "copy": "Tools/version.py"
   }
 }

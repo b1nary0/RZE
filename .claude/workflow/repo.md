@@ -14,8 +14,8 @@ file; never stage, stash or restore them.
 ## Small issues
 
 Small means a few files, no new module, no change to the architecture, and about one short sitting. Its lighter verification
-is in `verify.md`. Each small issue still gets its own bump call, its own commit and its
-own `version.py sync` at landing (`commit.md`).
+is in `verify.md`. Each small issue still gets its own bump call and its own commit (`commit.md`), and
+lands with `rz-workflow lane land`.
 
 ## Overlap hints for planning
 
