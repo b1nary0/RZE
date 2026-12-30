@@ -59,7 +59,7 @@ It's for testing. The engine always counts the whole CPU's threads, even when it
 
 ### No thread has a priority
 
-Every thread runs at the priority the OS gives it. That was measured rather than assumed ([RZE-388](https://linear.app/rze/issue/RZE-388)), on Linux only, with Sponza drawn at 144 fps (6.94 ms a frame) while the workers decoded textures:
+Every thread runs at the priority the OS gives it. That was decided from measurements on Linux ([RZE-388](https://linear.app/rze/issue/RZE-388)), with Sponza drawn at 144 fps (6.94 ms a frame) while the workers decoded textures:
 
 | Hardware threads | Workers | p99 with background jobs | p99 with foreground jobs |
 |---|---|---|---|
@@ -72,7 +72,19 @@ Every thread runs at the priority the OS gives it. That was measured rather than
 - **Beside another program that uses the whole CPU,** p99 rose at every size, to between 9.8 and 11.6 ms.
 - **Lowering a priority has a risk.** A worker that holds a lock, such as the log file's, can be kept off the CPU while the main thread waits for that lock. On Linux an ordinary user also can't raise a priority, or undo most ways of lowering one.
 
-The CPU was a fast one limited to fewer threads, so a real 4-thread CPU has less time to spare. To measure again, use [`driver.py threadtest`](../07-Editor/EditorHarness-And-Drivers.md#threads-under-load-threadtest-linux).
+**Windows looks different at 4 hardware threads** ([RZE-401](https://linear.app/rze/issue/RZE-401)). These numbers are only indicative: the Editor's window was without the focus in all but the first run at 8 hardware threads, and Windows favours the focused program.
+
+| Hardware threads | Workers | p99 with background jobs | p99 with foreground jobs |
+|---|---|---|---|
+| 4 | 4 | 6.96 ms | 17.73 ms |
+| 8 | 5 | 6.96 ms | 6.96 ms |
+| 16 | 13 | 6.96 ms | 6.97 ms |
+
+- **At 4, the main thread waited for a CPU** about half of the time while foreground jobs ran. Three short trials with the focus gave a p99 of 7, 20 and 33 ms, so it varies a lot from run to run.
+- **Raising the main thread by one step** brought p99 to 7.04 ms, with 3% fewer jobs a second. It's proposed for Windows only, once runs with the focus confirm the problem ([RZE-425](https://linear.app/rze/issue/RZE-425)).
+- **Lowering the workers** helped as much, but beside another busy program their jobs almost stopped (from 105 a second to 1).
+
+The CPU was the same model on both, a fast one limited to fewer threads, so a real 4-thread CPU has less time to spare. To measure again, use [`threadtest`](../07-Editor/EditorHarness-And-Drivers.md#threads-under-load-threadtest), which both drivers have.
 
 ### Waiting from a worker
 

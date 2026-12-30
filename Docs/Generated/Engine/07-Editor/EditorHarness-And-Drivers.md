@@ -185,7 +185,7 @@ holds the Editor's process and, in OS mode, the input devices; every other comma
 - **A smaller CPU:** `launch --cpus 0-3` runs the app on those hardware threads only (`taskset`). The engine still
   counts the whole CPU, so add `-- -workers N`.
 - **A job load:** `jobload` runs the harness's command, and `threadtest` a whole test around it
-  ([below](#threads-under-load-threadtest-linux)).
+  ([below](#threads-under-load-threadtest)).
 - **The session is cleaned up.** The app runs in a process group of its own, so `close` and `quit` also end a Game it
   launched, or `renderdoccmd` around it.
 
@@ -277,22 +277,36 @@ therefore hold however the user has arranged their own panels. `--keep-imgui-ini
 as that run is meant to change it. To change the nested layout, copy a layout over `nested-imgui.ini` and measure the
 table again.
 
-### Threads under load: `threadtest` (Linux)
+### Threads under load: `threadtest`
 
-`driver.py threadtest` measures how the main and render threads do while the workers are busy. It launches
-EditorHarness once for each CPU size and run: 4, 8 and 16 hardware threads, twice, unless told otherwise. Each launch is
-limited to that many hardware threads, with the worker count the engine would choose for them.
+`driver.py threadtest` and `driver.ps1 threadtest` measure how the main and render threads do while the workers are
+busy. Each launches EditorHarness once for each CPU size and run: 4, 8 and 16 hardware threads, twice, unless told
+otherwise. Each launch is limited to that many hardware threads, with the worker count the engine would choose for them.
 - **Four phases** share one launch: quiet, background jobs, foreground jobs, and foreground jobs beside a busy program.
 - **One `-perfcapture` covers them all.** Its file has no clock times, so the driver counts each frame's place back from
   when the file was written.
 - **The table** has frame times, p99 for each run, jobs a second, and how long the main and render threads were ready
-  but had no CPU. That last one is the kernel's own count (`/proc/<pid>/task/<tid>/schedstat`).
+  but had no CPU. On Linux that last one is the kernel's own count (`/proc/<pid>/task/<tid>/schedstat`).
 - **It checks its options and tools before launching,** and refuses if a session is already running.
-- **Stopping it is safe.** Ctrl+C, SIGTERM or closing the terminal ends its own session and puts `imgui.ini` back.
+- **Stopping it is safe.** On Linux, Ctrl+C, SIGTERM or closing the terminal ends its own session and puts `imgui.ini`
+  back.
 
-Run it on the desktop with nothing else building, as `--nested` is only for trying it out. At 4 hardware threads the
-runs differ, so use at least five. `driver.ps1` has neither `threadtest` nor `jobload` yet
-([RZE-401](https://linear.app/rze/issue/RZE-401)).
+Run it on the desktop with nothing else building, as `--nested` (Linux) is only for trying it out. At 4 hardware threads
+the runs differ, so use at least five.
+
+**On Windows** its code is in `threadtest.ps1`, which `driver.ps1` loads. These parts differ:
+- **Waits are sampled.** Windows only counts them exactly for administrators (event tracing). So a thread of the test's
+  own asks for the state of the Editor's threads about every 1.2 ms (`NtQueryInformationThread`, an undocumented
+  class), at slightly random moments. Checked against known waits, it read 2 to 28 ms a second low.
+- **The render thread** is the busiest of those that started in the C runtime (`ucrtbase.dll`), as the engine's threads
+  do. NVIDIA's driver has threads of its own, one busier than the render thread, but they start in its DLL.
+- **The focus matters,** because Windows gives the focused program's threads longer turns. The test stops after a
+  launch's quiet phase if the Editor doesn't have it, and names the window that does. If it's lost later, the output
+  ends with a warning.
+- **The busy program** is a loop for each of the Editor's hardware threads, in the test's own process, so it can't
+  outlive the test.
+- **Stopping it:** Ctrl+C ends the test's own session, which it knows by its pipe's name. If the test is killed, the
+  session's helper notices (`-OwnerPid`), ends the Editor and puts `imgui.ini` back.
 
 ### `driver.ps1` (Windows)
 
@@ -312,8 +326,11 @@ Each call is a process of its own, and does one action.
   (`-EncodedAppArgs`).
 - **No scene:** without `-Scene` the app gets no `-scene`, as with `driver.py`, and the Editor opens its own start
   scene. In OS mode `launch` then waits for any scene's name in the window title.
+- **A smaller CPU:** `launch -Harness -Cpus 0-3` runs the app on those hardware threads only. The helper takes that
+  affinity just while it starts the harness, which inherits it from its first thread on. The engine still counts the
+  whole CPU, so add `-AppArgs '-workers N'`.
 - **The same commands in both:** `click`, `dblclick`, `move`, `drag`, `scroll`, `key`, `shot`, `info`, `alive`,
-  `close` and `quit`; harness mode adds `state`, `object` and `realinput`. `click`, `dblclick` and `drag` take
+  `close` and `quit`; harness mode adds `state`, `object`, `realinput` and `jobload`. `click`, `dblclick` and `drag` take
   `-Mods ctrl,shift` in harness mode only (a `string[]`, sent as the harness's `mods` array); in OS mode `-Mods` stops with an error,
   as user32 input holds no keys around a click. A click that makes the app exit (Don't Save) reports
   `the app exited`.
@@ -371,6 +388,6 @@ affects Windows. Results from before the checks moved to Linear (2026-11-14) are
   `HarnessJobLoad.h/.cpp`, `HarnessKeys.h/.cpp`, `HarnessMain.cpp`, `HarnessStdin.h` with `Windows/` and `Linux/`
 - `EditorHarness/EditorHarness.sharpmake.cs`
 - `Editor/Src/EditorApp.h` (`GetContext`), `Modules/Rendering/Src/Rendering/Renderer.h` (`ReadBackBuffer`)
-- `.claude/skills/run-rze/SKILL.md`, `driver.py`, `driver.ps1`, `nested-imgui.ini`
+- `.claude/skills/run-rze/SKILL.md`, `driver.py`, `driver.ps1`, `threadtest.ps1`, `nested-imgui.ini`
 - `Tools/Linux/LaunchOnOutput.py` (`--output`)
 - `.claude/WindowsChecks.md`
