@@ -298,14 +298,14 @@ runs differ, so use at least five. `driver.ps1` has neither `threadtest` nor `jo
 
 Each call is a process of its own, and does one action.
 - **OS mode:** input through user32 (`SetCursorPos`, `mouse_event`, `SendKeys`), and `shot` captures the client area.
-  Each call finds `Editor.exe`'s window and acts on it, so there's no helper. `close` sends `WM_CLOSE`, as the close
-  button does; `quit` kills the process.
+  Each call finds the window of this worktree's `Editor.exe` and acts on it, so there's no helper. `close` sends
+  `WM_CLOSE`, as the close button does; `quit` kills the process.
 - **Harness mode** (`launch -Harness`) starts a hidden **helper** (`driver.ps1 helper`, a small C# class compiled with
   `Add-Type`). It holds EditorHarness's stdin and stdout, keeps the `RZEHARNESS` answers by id, and writes the app's
-  other output to `%TEMP%\rze-driver\harness-app.log`. Every other call reaches it through the named pipe
-  `rze-driver-harness`, one request and one answer a line; the session is in `%TEMP%\rze-driver\harness-session.json`.
-  `launch` waits for `ready` and for `info` to say the window is maximized. The helper starts the harness with the
-  console's input encoding set to UTF-8 without a byte order mark, and kills it if the helper itself ends.
+  other output to `harness-app.log`. Every other call reaches it through a named pipe, one request and one answer a
+  line. Each session's pipe has a new name, kept with the helper's process ID in `harness-session.json`. `launch` waits
+  for `ready` and for `info` to say the window is maximized. The helper starts the harness with the console's input
+  encoding set to UTF-8 without a byte order mark, and kills it if the helper itself ends.
 - **More of the app's command line:** `launch -AppArgs '-gfxvalidation'` adds one string after `-scene`, in both modes,
   as `driver.py launch -- ...` does. The helper is started with `powershell -File`, which could take a value starting
   with `-` for a parameter of its own, so `launch -Harness` hands it the string base64-encoded (`-EncodedAppArgs`).
@@ -319,6 +319,21 @@ Each call is a process of its own, and does one action.
 - A process that has just exited is still listed by Windows for a moment, so a `launch` right after a `close` waits up
   to 5 s for it to go.
 
+**Several worktrees.** Lanes on Windows can each drive an Editor at the same time.
+- **State per worktree:** the session file, the app log and the `imgui.ini` backup are in the worktree's
+  `RZE\_build\driver\`. `rz-workflow run` and `stop` find the session there too, through `dev.py`.
+- **Whose Editor it is** comes from the path of its exe (`Get-Editors`), so a command never reaches another worktree's.
+- **OS mode has the desktop to itself.** Its session is recorded in `%TEMP%\rze-driver\desktop-session.json`, where
+  every worktree's driver sees it. `launch` without `-Harness` is refused while any other Editor runs. `launch -Harness`
+  is refused while another worktree has an OS mode session, since every Editor raises its window as it starts and would
+  cover it. This is a check, not a lock: two launches within a second or two of each other can both pass.
+- **`close` and `quit` end only what `launch` started.** They fail for any other Editor in the worktree and name its
+  process ID, since it may hold someone's unsaved work.
+- **A recorded process ID counts only with its start time,** because Windows gives IDs out again. If a helper was
+  killed, the next call ends the harness it left.
+
+On Linux there's still one session for the machine ([RZE-403](https://linear.app/rze/issue/RZE-403)).
+
 ### `imgui.ini` is put back
 
 Every Editor run rewrites `RZE/Config/imgui.ini`, which often holds a layout someone means to keep. It isn't tracked
@@ -330,8 +345,8 @@ same. `--keep-imgui-ini` (`-KeepImguiIni`) keeps a run's layout: nothing is back
 still restored first, at `launch`. Left on disk, `close` would restore it over the layout being kept.
 - **`driver.py`**: `close` and `quit` restore it, and so does the helper if the session ends any other way. A nested
   session runs with `nested-imgui.ini` in its place ([A layout of its own](#a-layout-of-its-own)).
-- **`driver.ps1`**: the backup is a file, `%TEMP%\rze-driver\imgui.ini.backup`, since no process lasts the session in OS
-  mode. `close` and `quit` restore it; a `close` that stops at the prompt keeps it until the app has exited.
+- **`driver.ps1`**: the backup is a file, `RZE\_build\driver\imgui.ini.backup`, since no process lasts the session in
+  OS mode. `close` and `quit` restore it; a `close` that stops at the prompt keeps it until the app has exited.
 
 ## `WindowsChecks.md`
 
