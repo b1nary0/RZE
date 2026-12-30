@@ -15,7 +15,7 @@ One action per invocation; state lives in the running Editor.exe process.
   driver.ps1 alive                             # running / responding?
   driver.ps1 close  [-TimeoutSeconds 30]       # closes the window like a user would, so the editor shuts down normally;
                                                # fails if it crashes on the way out or is still open after the timeout
-  driver.ps1 quit                              # kills Editor.exe (unsaved scene edits are discarded)
+  driver.ps1 quit                              # kills the Editor (unsaved scene edits are discarded)
   driver.ps1 scroll -X <int> -Y <int> -Notches <int>   # wheel notches at a point; + is away from you (zooms in)
 
 With launch -Harness, the session runs EditorHarness.exe instead: input, screenshots and questions go through the app
@@ -24,6 +24,10 @@ command above goes through it, and these work only there:
   driver.ps1 state                             # scene, modified, selection, undo, objects
   driver.ps1 object -Name <name>               # one object's GUID, parent, components and transform
   driver.ps1 realinput -On on|off              # let the real mouse and keyboard through, or block them (the default)
+
+Every command concerns this worktree's Editor only, and close and quit only one that launch started. Worktrees can each
+have a harness session at once. A session without -Harness has the desktop to itself: it isn't launched while any other
+Editor runs, and no harness session is launched beside it from another worktree.
 #>
 param(
 	[Parameter(Mandatory, Position = 0)]
@@ -46,6 +50,8 @@ param(
 	[string] $AppArgs,
 	# helper only: -AppArgs, base64-encoded by launch -Harness
 	[string] $EncodedAppArgs,
+	# helper only: the pipe it answers on
+	[string] $PipeName,
 	[int] $Notches,
 	# click, dblclick, drag in a harness session: modifiers held around the press and release, e.g. -Mods ctrl
 	[ValidateSet('ctrl', 'shift', 'alt')] [string[]] $Mods,
@@ -63,14 +69,18 @@ if ($EncodedAppArgs) { $AppArgs = [Text.Encoding]::UTF8.GetString([Convert]::Fro
 $appCommandLine = "-scene $Scene$(if ($AppArgs) { " $AppArgs" })"
 $appArgsNote = if ($AppArgs) { " args='$AppArgs'" } else { '' }
 
+# What a session leaves for the next call, which is a process of its own. In the worktree, so each has its own, and
+# removing a worktree removes it. dev.py reads the harness session's file here too.
+$stateDir = Join-Path $repoRoot 'RZE\_build\driver'
+
 # Every Editor run rewrites imgui.ini, which often holds a layout the user means to keep (CLAUDE.md). launch copies it
 # here, and close and quit put it back once the Editor has exited, as driver.py does. A file, since each call is a
 # process of its own; one a session left (it died before close or quit) is put back by the next launch.
 $imguiIni = Join-Path $repoRoot 'RZE\Config\imgui.ini'
-$imguiIniBackup = Join-Path $env:TEMP 'rze-driver\imgui.ini.backup'
+$imguiIniBackup = Join-Path $stateDir 'imgui.ini.backup'
 # In place of the backup when there was no layout (it isn't tracked, so a fresh clone has none): putting that back
 # removes the one the session wrote, and the next Editor run builds the default layout again
-$imguiIniAbsent = Join-Path $env:TEMP 'rze-driver\imgui.ini.absent'
+$imguiIniAbsent = Join-Path $stateDir 'imgui.ini.absent'
 
 function Restore-ImguiIni {
 	if (Test-Path $imguiIniBackup) {
@@ -90,7 +100,7 @@ function Restore-ImguiIni {
 
 function Backup-ImguiIni {
 	$restored = Restore-ImguiIni
-	New-Item -ItemType Directory -Force (Split-Path $imguiIniBackup) | Out-Null
+	New-Item -ItemType Directory -Force $stateDir | Out-Null
 	if (Test-Path $imguiIni) {
 		Copy-Item $imguiIni $imguiIniBackup -Force
 	} else {
@@ -107,9 +117,10 @@ function Get-RestoreNote {
 # Harness sessions. Each call is a process of its own, so a hidden helper (driver.ps1 helper) holds EditorHarness's
 # stdin and stdout for the session. Calls reach it through a named pipe, one request line and one answer line each.
 
-$harnessStateFile = Join-Path $env:TEMP 'rze-driver\harness-session.json'
-$harnessPipeName = 'rze-driver-harness'
-$harnessAppLog = Join-Path $env:TEMP 'rze-driver\harness-app.log'
+$harnessStateFile = Join-Path $stateDir 'harness-session.json'
+$harnessAppLog = Join-Path $stateDir 'harness-app.log'
+# The session's pipe. Pipes are named for the whole machine, so launch makes a new name and the session's file keeps it.
+$harnessPipeName = $PipeName
 
 $harnessHelperSource = @'
 using System;
@@ -285,26 +296,111 @@ public static class RzeHarnessHelper
 }
 '@
 
-# Whether an Editor or EditorHarness is running. One that has just exited is still listed for a moment, so a launch
-# right after a close waits for it to go rather than refusing.
-function Test-EditorRunning([string[]]$names) {
-	$deadline = (Get-Date).AddSeconds(5)
-	while (Get-Process $names -ErrorAction SilentlyContinue) {
-		if ((Get-Date) -gt $deadline) { return $true }
-		Start-Sleep -Milliseconds 250
+# The running Editors and EditorHarnesses built in any worktree of RZE, each with the worktree its exe is in. That's
+# empty for one whose path can't be read, e.g. another user's. Another program's Editor.exe isn't listed.
+function Get-Editors([string[]]$names = @('Editor', 'EditorHarness')) {
+	foreach ($process in @(Get-Process $names -ErrorAction SilentlyContinue)) {
+		if ($process.HasExited) { continue }
+		$path = try { $process.Path } catch { $null }
+		if ($path -and $path -notmatch '^(?<worktree>.+)\\RZE\\_build\\[^\\]+\\[^\\]+$') { continue }
+		$worktree = if ($path) { $Matches.worktree } else { '' }
+		[pscustomobject]@{ Process = $process; Id = $process.Id; Name = $process.ProcessName; Worktree = $worktree }
 	}
-	return $false
 }
 
-# The session, or nothing if there's none (or its helper has died, which ends it)
+# This worktree's
+function Get-OwnEditors([string[]]$names = @('Editor', 'EditorHarness')) {
+	Get-Editors $names | Where-Object { $_.Worktree -eq $repoRoot }
+}
+
+# The first Editor that $find (a script block) still lists after 5 s, or nothing. One that has just exited is listed for
+# a moment, so a launch right after a close waits for it to go rather than refusing.
+function Wait-EditorGone([scriptblock]$find) {
+	$deadline = (Get-Date).AddSeconds(5)
+	while ($editor = & $find | Select-Object -First 1) {
+		if ((Get-Date) -gt $deadline) { return $editor }
+		Start-Sleep -Milliseconds 250
+	}
+	return $null
+}
+
+function Get-StartTicks($process) { try { $process.StartTime.ToUniversalTime().Ticks } catch { 0 } }
+
+# The process with this ID, or nothing if it's gone. Windows gives an ID out again later, so the start time has to match.
+function Get-ProcessStartedAt([int]$processId, [long]$ticks) {
+	Get-Process -Id $processId -ErrorAction SilentlyContinue | Where-Object { (Get-StartTicks $_) -eq $ticks }
+}
+
+# The harness session, or nothing if there's none (or its helper has died, which ends it)
 function Get-HarnessSession {
 	if (-not (Test-Path $harnessStateFile)) { return $null }
 	$session = Get-Content $harnessStateFile -Raw | ConvertFrom-Json
-	if (-not (Get-Process -Id $session.HelperPid -ErrorAction SilentlyContinue)) {
+	if (-not (Get-ProcessStartedAt $session.HelperPid $session.HelperStarted)) {
+		# A helper that was killed couldn't end its harness, and nothing else can drive or close it
+		Get-OwnEditors EditorHarness | Where-Object { $_.Id -eq $session.HarnessPid } |
+			ForEach-Object { Stop-Process -Id $_.Id -Force -Confirm:$false }
 		Remove-Item $harnessStateFile -Force
 		return $null
 	}
+	$script:harnessPipeName = $session.PipeName
 	return $session
+}
+
+function Save-HarnessSession($helper, [int]$harnessPid) {
+	New-Item -ItemType Directory -Force $stateDir | Out-Null
+	@{ HelperPid = $helper.Id; HelperStarted = (Get-StartTicks $helper); HarnessPid = $harnessPid; Config = $Config; PipeName = $harnessPipeName } |
+		ConvertTo-Json | Set-Content $harnessStateFile -Encoding UTF8
+}
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Sessions without -Harness. They use the real cursor and the screen, so there's one for the whole machine, recorded
+# where every worktree's driver sees it.
+
+$desktopStateFile = Join-Path $env:TEMP 'rze-driver\desktop-session.json'
+
+function Save-DesktopSession($process) {
+	New-Item -ItemType Directory -Force (Split-Path $desktopStateFile) | Out-Null
+	@{ EditorPid = $process.Id; Started = (Get-StartTicks $process); Worktree = $repoRoot } | ConvertTo-Json |
+		Set-Content $desktopStateFile -Encoding UTF8
+}
+
+# The machine's one session without -Harness, whichever worktree launched it. Nothing once its Editor has gone.
+function Get-DesktopSession {
+	if (-not (Test-Path $desktopStateFile)) { return $null }
+	$session = Get-Content $desktopStateFile -Raw | ConvertFrom-Json
+	$process = Get-ProcessStartedAt $session.EditorPid $session.Started
+	if (-not $process) { return $null }
+	return [pscustomobject]@{ Process = $process; Id = $process.Id; Worktree = $session.Worktree }
+}
+
+function Get-OwnDesktopSession { Get-DesktopSession | Where-Object { $_.Worktree -eq $repoRoot } }
+
+function Remove-DesktopSession { Remove-Item $desktopStateFile -Force -ErrorAction SilentlyContinue }
+
+# close and quit end only what launch started: one opened by hand may hold someone's unsaved work
+function Get-NotLaunchedMessage($editor) {
+	"$($editor.Name).exe (pid $($editor.Id)) is open in this worktree, but the driver didn't launch it. Whoever opened it closes it"
+}
+
+# Fails if this launch would meet an Editor it can't share the worktree or the desktop with. It's a check, not a lock:
+# two worktrees that launch within a second or two of each other can both pass.
+function Assert-CanLaunch {
+	if (Get-HarnessSession) { throw 'A harness session is running. Run: driver.ps1 close (or quit)' }
+	$own = Wait-EditorGone { Get-OwnEditors }
+	if ($own -and $own.Id -eq (Get-OwnDesktopSession).Id) { throw 'Editor.exe already running. Run: driver.ps1 quit' }
+	if ($own) { throw (Get-NotLaunchedMessage $own) }
+
+	if ($Harness) {
+		# Every Editor raises its window as it starts, so this one would cover the other session's
+		$desktop = Get-DesktopSession
+		if ($desktop) { throw "$($desktop.Worktree) has a session without -Harness (pid $($desktop.Id)), which needs the desktop to itself. Wait for it, and don't end it" }
+		return
+	}
+	$other = Wait-EditorGone { Get-Editors }
+	if ($other) {
+		$where = if ($other.Worktree) { $other.Worktree } else { 'another user or worktree' }
+		throw "$($other.Name).exe (pid $($other.Id)) of $where is running. A session without -Harness needs the desktop to itself. Wait for that one, and don't end it, or launch with -Harness"
+	}
 }
 
 # One request to the helper; the answer's text
@@ -334,7 +430,7 @@ function Get-ExitNote($reply) { if ($reply.exited) { '; the app exited' } else {
 
 function Get-HarnessAlive { Send-HelperLine '@alive' | ConvertFrom-Json }
 
-# Ends the session: the helper stops (killing the harness if it's still running), and the layout's put back
+# Ends the session: the helper stops, killing the harness if it's still running. The caller puts the layout back.
 function Stop-HarnessSession {
 	$alive = Send-HelperLine '@stop' | ConvertFrom-Json
 	Remove-Item $harnessStateFile -Force -ErrorAction SilentlyContinue
@@ -370,13 +466,24 @@ public static class RzeWin {
 # Physical pixels everywhere, so screenshot pixels == click coordinates
 [RzeWin]::SetProcessDPIAware() | Out-Null
 
+# This worktree's Editor: the one launch started, or else one opened by hand
 function Get-EditorProcess {
-	Get-Process Editor -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
+	$launched = Get-OwnDesktopSession
+	$processes = if ($launched) { $launched.Process } else { (Get-OwnEditors Editor).Process }
+	$processes | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
+}
+
+# The session that close and quit end, or nothing when no Editor is open here. Fails for one that launch didn't start.
+function Get-SessionToEnd {
+	$launched = Get-OwnDesktopSession
+	if ($launched) { return $launched }
+	$open = Get-OwnEditors | Select-Object -First 1
+	if ($open) { throw (Get-NotLaunchedMessage $open) }
 }
 
 function Get-Window {
 	$proc = Get-EditorProcess
-	if (-not $proc) { throw 'Editor.exe is not running (or has no window yet). Run: driver.ps1 launch' }
+	if (-not $proc) { throw 'Editor.exe is not running in this worktree (or has no window yet). Run: driver.ps1 launch' }
 	$h = $proc.MainWindowHandle
 	$cr = New-Object RzeWin+RECT; [RzeWin]::GetClientRect($h, [ref]$cr) | Out-Null
 	$origin = New-Object RzeWin+POINT; [RzeWin]::ClientToScreen($h, [ref]$origin) | Out-Null
@@ -401,28 +508,33 @@ if ($Action -eq 'helper') {
 	exit [RzeHarnessHelper]::Run((Join-Path $buildDir 'EditorHarness.exe'), $appCommandLine, $buildDir, $harnessPipeName, $harnessAppLog)
 }
 
+if ($Action -eq 'launch') { Assert-CanLaunch }
+
 if ($Action -eq 'launch' -and $Harness) {
-	if (Get-HarnessSession) { throw 'A harness session is running. Run: driver.ps1 close (or quit)' }
-	if (Test-EditorRunning Editor, EditorHarness) { throw 'Editor.exe or EditorHarness.exe already running. Run: driver.ps1 quit' }
 	$exe = Join-Path $buildDir 'EditorHarness.exe'
 	if (-not (Test-Path $exe)) { throw "Not built: $exe" }
 	$restoredLeftover = if ($KeepImguiIni) { Restore-ImguiIni } else { Backup-ImguiIni }
-	New-Item -ItemType Directory -Force (Split-Path $harnessStateFile) | Out-Null
 
+	$harnessPipeName = "rze-driver-$([guid]::NewGuid().ToString('N'))"
 	$helperArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"", 'helper', '-Config', $Config,
-		'-Scene', $Scene)
+		'-Scene', $Scene, '-PipeName', $harnessPipeName)
 	# Only when there are some: Start-Process refuses an empty argument
 	if ($AppArgs) { $helperArgs += '-EncodedAppArgs', [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($AppArgs)) }
 	$helper = Start-Process powershell.exe -WindowStyle Hidden -PassThru -ArgumentList $helperArgs
+	# Before the helper answers, so close and quit can reach the session if this call is interrupted
+	Save-HarnessSession $helper 0
 	# Up once its pipe answers
 	$alive = $null
 	$deadline = (Get-Date).AddSeconds(30)
 	while (-not $alive) {
-		if ($helper.HasExited) { throw "The harness helper exited at startup (code $($helper.ExitCode))$(Get-RestoreNote)" }
-		if ((Get-Date) -gt $deadline) { throw 'The harness helper never answered' }
+		if ($helper.HasExited) {
+			Remove-Item $harnessStateFile -Force
+			throw "The harness helper exited at startup (code $($helper.ExitCode))$(Get-RestoreNote)"
+		}
+		if ((Get-Date) -gt $deadline) { throw 'The harness helper never answered. Run: driver.ps1 quit' }
 		try { $alive = Get-HarnessAlive } catch { Start-Sleep -Milliseconds 300 }
 	}
-	@{ HelperPid = $helper.Id; HarnessPid = $alive.pid; Config = $Config } | ConvertTo-Json | Set-Content $harnessStateFile -Encoding UTF8
+	Save-HarnessSession $helper $alive.pid
 
 	$ready = Send-HelperLine "@ready $TimeoutSeconds" | ConvertFrom-Json
 	if (-not $ready.ok) {
@@ -449,7 +561,6 @@ $modsNote = if ($Mods) { " with $($Mods -join '+') held" } else { '' }
 function With-Mods([hashtable]$command) { if ($Mods) { $command.mods = @($Mods) }; return $command }
 if ($session) {
 	switch ($Action) {
-		'launch' { throw 'A harness session is running. Run: driver.ps1 close (or quit)' }
 		'click' { $reply = Invoke-Harness (With-Mods @{ cmd = 'click'; x = $X; y = $Y }); "clicked $X,$Y$modsNote (harness$(Get-ExitNote $reply))" }
 		'dblclick' { $reply = Invoke-Harness (With-Mods @{ cmd = 'dblclick'; x = $X; y = $Y }); "double-clicked $X,$Y$modsNote (harness$(Get-ExitNote $reply))" }
 		'drag' { $reply = Invoke-Harness (With-Mods @{ cmd = 'drag'; x = $X; y = $Y; x2 = $X2; y2 = $Y2 }); "dragged $X,$Y -> $X2,$Y2$modsNote (harness$(Get-ExitNote $reply))" }
@@ -505,13 +616,13 @@ if ($Action -in 'state', 'object', 'realinput') { throw "$Action works in harnes
 
 switch ($Action) {
 	'launch' {
-		if (Test-EditorRunning Editor, EditorHarness) { throw 'Editor.exe or EditorHarness.exe already running. Run: driver.ps1 quit' }
 		$exe = Join-Path $buildDir 'Editor.exe'
 		if (-not (Test-Path $exe)) { throw "Not built: $exe" }
 		# With -KeepImguiIni nothing's backed up, but a backup a dead session left is still put back first
 		$restoredLeftover = if ($KeepImguiIni) { Restore-ImguiIni } else { Backup-ImguiIni }
 		# Assets resolve against the source tree from the exe's path, not the working directory; the build dir is just a tidy cwd
 		$p = Start-Process -FilePath $exe -ArgumentList $appCommandLine -WorkingDirectory $buildDir -PassThru
+		Save-DesktopSession $p
 		$deadline = (Get-Date).AddSeconds($TimeoutSeconds)
 		while ((Get-Date) -lt $deadline) {
 			Start-Sleep -Milliseconds 500
@@ -532,7 +643,7 @@ switch ($Action) {
 		"title='$($w.Proc.MainWindowTitle)' client=$($w.Width)x$($w.Height) origin=$($w.Origin.X),$($w.Origin.Y)"
 	}
 	'alive' {
-		$proc = Get-Process Editor -ErrorAction SilentlyContinue
+		$proc = (Get-OwnEditors).Process | Select-Object -First 1
 		if (-not $proc) { 'not running' } else { "running pid=$($proc.Id) responding=$($proc.Responding)" }
 	}
 	'shot' {
@@ -590,6 +701,7 @@ switch ($Action) {
 		"sent $Keys"
 	}
 	'close' {
+		if (-not (Get-SessionToEnd)) { "not running$(Get-RestoreNote)"; break }
 		$w = Get-Window
 		$proc = $w.Proc
 		# Opens a handle now, so the exit code can still be read once the process is gone
@@ -603,6 +715,7 @@ switch ($Action) {
 			# put back once it has exited (close again, or quit), since it rewrites imgui.ini as it shuts down.
 			throw "Editor.exe still running ${timeout}s after close (title: '$((Get-EditorProcess).MainWindowTitle)'). Run: driver.ps1 shot to see why, then answer the prompt or driver.ps1 quit"
 		}
+		Remove-DesktopSession
 		$restoreNote = Get-RestoreNote
 		if ($proc.ExitCode -ne 0) {
 			throw ("Editor.exe exited with code 0x{0:X8} while shutting down{1}" -f $proc.ExitCode, $restoreNote)
@@ -610,13 +723,12 @@ switch ($Action) {
 		"closed code=0$restoreNote"
 	}
 	'quit' {
-		$proc = Get-Process Editor -ErrorAction SilentlyContinue
-		if (-not $proc) { "not running$(Get-RestoreNote)"; break }
-		$proc | Stop-Process -Force -Confirm:$false
-		# Stop-Process returns before the render thread / D3D device finish tearing down; poll until really gone
-		$deadline = (Get-Date).AddSeconds(15)
-		while ((Get-Process Editor -ErrorAction SilentlyContinue) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 250 }
-		if (Get-Process Editor -ErrorAction SilentlyContinue) { throw 'Editor.exe still running 15s after kill' }
+		$launched = Get-SessionToEnd
+		if (-not $launched) { "not running$(Get-RestoreNote)"; break }
+		$launched.Process | Stop-Process -Force -Confirm:$false
+		# Stop-Process returns before the render thread / D3D device finish tearing down; wait until it's really gone
+		if (-not $launched.Process.WaitForExit(15000)) { throw 'Editor.exe still running 15s after kill' }
+		Remove-DesktopSession
 		"quit$(Get-RestoreNote)"
 	}
 }

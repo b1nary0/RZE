@@ -14,7 +14,7 @@ the state between calls.
 ## Prerequisites
 
 - Visual Studio with the C++ workload. This was verified with VS 18 Community. **Build** below finds its MSBuild with `vswhere`.
-- An interactive desktop session. The driver moves the real cursor and steals focus, so don't use the machine while it runs.
+- An interactive desktop session. Without `-Harness`, the driver moves the real cursor and steals focus, so don't use the machine while it runs.
 
 ## Build
 
@@ -44,7 +44,7 @@ $d = '.\.claude\skills\run-rze\driver.ps1'
 & $d click -X 2372 -Y 143; & $d key -Keys '^a45{ENTER}'   # set Rotation Y = 45
 & $d shot -Out "$env:TEMP\rze-shots\flow.png"
 & $d alive                                 # running pid=... responding=True
-& $d quit                                  # kills Editor.exe; the edits above are discarded
+& $d quit                                  # kills the Editor; the edits above are discarded
 ```
 
 `quit` kills the process, so the engine's shutdown never runs. To check that too, end a run with `close`, which closes
@@ -59,7 +59,7 @@ the window the way a user would:
 
 | command | what it does |
 |---|---|
-| `launch [-Scene X.scene] [-Config debug\|development\|retail] [-SettleSeconds 5] [-KeepImguiIni] [-AppArgs '...']` | Starts `Editor.exe -scene X` with the working directory set to `RZE\_build\<config>` (`development` by default). `-AppArgs` is one string of more arguments for the app, after `-scene`, e.g. `-AppArgs '-gfxvalidation'`; quote it, or PowerShell takes the leading `-` for one of the driver's own parameters. Refuses to start if an editor is already running. Backs up `RZE\Config\imgui.ini` first (below); `-KeepImguiIni` keeps the layout the run leaves instead. |
+| `launch [-Scene X.scene] [-Config debug\|development\|retail] [-SettleSeconds 5] [-KeepImguiIni] [-AppArgs '...']` | Starts `Editor.exe -scene X` with the working directory set to `RZE\_build\<config>` (`development` by default). `-AppArgs` is one string of more arguments for the app, after `-scene`, e.g. `-AppArgs '-gfxvalidation'`; quote it, or PowerShell takes the leading `-` for one of the driver's own parameters. Refuses to start beside some other Editors ([below](#several-worktrees-at-once)). Backs up `RZE\Config\imgui.ini` first (below); `-KeepImguiIni` keeps the layout the run leaves instead. |
 | `shot [-Out path.png]` | Captures the client area only. Defaults to `$env:TEMP\rze-shots\`. |
 | `click -X -Y [-Mods ctrl,shift,alt]` | Left click. `-Mods` holds those keys around it, e.g. `-Mods ctrl` adds to the selection; harness sessions only (`dblclick` and `drag` take it too). |
 | `dblclick -X -Y` | Two left clicks close enough together to count as a double-click (two `click` calls are too far apart). Double-clicking an object in the Object Browser focuses the camera on it. |
@@ -67,17 +67,36 @@ the window the way a user would:
 | `scroll -X -Y -Notches N` | N wheel notches at (X, Y); + is away from you (zooms the scene view in). |
 | `key -Keys '...'` | `SendKeys` syntax. `'^a<value>{ENTER}'` replaces an ImGui number field. |
 | `info` | Window title and client size. |
-| `alive` | `running pid=N responding=True/False` or `not running`. |
-| `close [-TimeoutSeconds 30]` | Sends the window `WM_CLOSE`, like its close button, and waits for the process to exit. Prints `closed code=0`. Fails if the editor exits with any other code (a crash while shutting down), or is still open after the timeout. In that case it's left running, so `shot` can show why (the unsaved-changes prompt, an assert dialog), then `quit`. |
-| `quit` | Kills the editor and polls until the process is gone. Puts `imgui.ini` back, as `close` does; with no editor running, it only does that. |
+| `alive` | `running pid=N responding=True/False` or `not running`, for this worktree's Editor. |
+| `close [-TimeoutSeconds 30]` | Sends the window `WM_CLOSE`, like its close button, and waits for the process to exit. Prints `closed code=0`. Fails if the editor exits with any other code (a crash while shutting down), or is still open after the timeout. In that case it's left running, so `shot` can show why (the unsaved-changes prompt, an assert dialog), then `quit`. Only for an Editor that `launch` started, as `quit`. With no Editor open, it prints `not running` and puts `imgui.ini` back if a session left a backup. |
+| `quit` | Kills the Editor that `launch` started, and waits until the process is gone. Puts `imgui.ini` back, as `close` does; with no Editor running, it only does that. For an Editor opened by hand it fails and names its process ID, since that one may hold someone's unsaved work. |
 
 **`imgui.ini` is put back after every session**, as `driver.py` does. Each Editor run rewrites `RZE\Config\imgui.ini`,
 which often holds a layout the user means to keep (CLAUDE.md). `launch` copies it to
-`%TEMP%\rze-driver\imgui.ini.backup`; `close` and `quit` put it back once the Editor has exited (their output ends
+`RZE\_build\driver\imgui.ini.backup`; `close` and `quit` put it back once the Editor has exited (their output ends
 `; imgui.ini restored`). The file isn't tracked, so a fresh clone has none: then the restore removes the file the run
 wrote, so the next Editor run builds the default layout again. A `close` that stops at the unsaved-changes prompt
 leaves the backup, since the Editor rewrites the file as it exits: answer the prompt, then `quit` restores it. A backup
 a session left behind is put back by the next `launch`, which says so.
+
+### Several worktrees at once
+
+Every command concerns the Editor of the worktree its `driver.ps1` is in. Each worktree has its own session, log and
+`imgui.ini` backup, in `RZE\_build\driver\`, so harness sessions in several worktrees run side by side.
+
+A session without `-Harness` uses the real cursor and the screen, so it has the desktop to itself:
+
+| `launch` | is refused while |
+|---|---|
+| `-Harness` | this worktree has an Editor open, or another worktree has a session without `-Harness` (every Editor raises its window as it starts, and would cover that one) |
+| without `-Harness` | any Editor or EditorHarness runs, in any worktree |
+
+- **The error names the worktree and the process ID.** Wait for that Editor. Never end one that another worktree or a
+  person opened.
+- An Editor opened by hand in another worktree doesn't stop a harness launch.
+- The session without `-Harness` is recorded in `%TEMP%\rze-driver\desktop-session.json`, where every worktree's driver
+  finds it.
+- The clipboard is still shared: a `^c` in a text field of one session changes what `^v` pastes in another.
 
 ### Harness sessions (`launch -Harness`)
 
@@ -111,16 +130,17 @@ Every command in the table above goes through the harness while a harness sessio
 
 How it works, and what to know:
 - **Each call is its own process**, so `launch -Harness` starts a hidden helper (`driver.ps1 helper`) that holds the
-  harness's stdin and stdout for the session. Calls reach it through the named pipe `rze-driver-harness`; the session is
-  recorded in `%TEMP%\rze-driver\harness-session.json`. The app's other output (its log lines) goes to
-  `%TEMP%\rze-driver\harness-app.log`.
+  harness's stdin and stdout for the session. Calls reach it through a named pipe with a new name for each session. The
+  session and its pipe's name are recorded in `RZE\_build\driver\harness-session.json`, and the app's other output (its
+  log lines) goes to `harness-app.log` beside it.
 - **`close` behaves like the close button**: with unsaved changes, it stops at the prompt and leaves the session
   running. Answer it with `click` on **Don't Save**, unless the task needs the scene saved; the click says
   `(harness; the app exited)`. Then `close` again ends the session and restores `imgui.ini`.
 - **`quit` ends the session at once**: the helper kills the harness, discarding unsaved changes. Prefer `close`.
 - A harness that exits is still listed by Windows for a moment, so a `launch` right after a `close` waits up to 5 s for
   it to go before refusing.
-- If the helper dies, it closes its harness on the way out, and the next call finds no session.
+- If the helper dies, it closes its harness on the way out, and the next call finds no session. If the helper was killed,
+  the next call ends the harness it left.
 
 Scenes live in `RZE\Assets\Scenes\`:
 - `DrawLineTest.scene`: small; NeckMech (5 sub-meshes), M4, and a directional light.
@@ -177,7 +197,7 @@ It covers the undo history, parking, copy snapshots, selection, interaction trac
 - **Large screenshots are downscaled when Read.** A 2560-wide PNG shows at 2000 px with a note to "multiply coordinates by 1.28". Measure positions in the displayed image, then multiply by that factor before passing them to `click`.
 - **The window title appears before the scene finishes loading.** Meshes stream in afterwards. `-SettleSeconds` covers this: 5 is enough for DrawLineTest, Sponza needs about 20.
 - **`quit` skips shutdown entirely, so it can't catch a crash on exit.** End at least one run per change with `close`. After editing the scene, `close` stops at the unsaved-changes prompt instead: `shot` it and click Don't Save, as a person would (Save only when the task needs the scene saved), then `quit` to put `imgui.ini` back.
-- **`Stop-Process` returns about 2 s before `Editor.exe` actually exits.** The render thread and D3D device are still tearing down. `quit` polls for this; don't `launch` immediately after a bare `Stop-Process`.
+- **`Stop-Process` returns about 2 s before `Editor.exe` actually exits.** The render thread and D3D device are still tearing down. `quit` waits for this; don't `launch` immediately after a bare `Stop-Process`.
 - **The light's line in DrawLineTest is off-screen at load.** Move the DirectionalLight onto NeckMech (Position ≈ -22.7, 14, -9) to see it.
 - **The camera starts inside Sponza.** Bounds boxes there look like long lines crossing the view, not boxes. Use DrawLineTest to judge box shapes.
 
@@ -185,7 +205,8 @@ It covers the undo history, parking, copy snapshots, selection, interaction trac
 
 - **`'GenerateSolutions.bat' is not recognized as an internal or external command`**: you ran it through `cmd /c "cd /d ...\RZE & call GenerateSolutions.bat"` from PowerShell. That failed in this environment even though the file exists. Use `Push-Location RZE; & .\GenerateSolutions.bat` instead.
 - **Clicks land in the wrong place after the first one**: something un-maximized the window. Check `& $d info` for client size. Either re-maximize it or `quit` and `launch` again.
-- **`Editor.exe already running. Run: driver.ps1 quit`**: a previous session left one open. Run `& $d quit`.
+- **`Editor.exe already running. Run: driver.ps1 quit`**: a previous session in this worktree left one open. Run
+  `& $d quit`. The refusals about other Editors don't suggest `quit`: see [Several worktrees at once](#several-worktrees-at-once).
 
 ## Linux (KDE Plasma on Wayland)
 

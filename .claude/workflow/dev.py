@@ -26,8 +26,8 @@ ENGINE = TOP / "RZE"
 CONFIGS = ("debug", "development", "retail")
 DRIVER = TOP / ".claude" / "skills" / "run-rze"
 # Both drivers make this file at launch and remove or replace it for the next session, so its time names the session,
-# also after the Editor in it has exited
-SESSION = (Path(tempfile.gettempdir(), "rze-driver", "harness-session.json") if WINDOWS else
+# also after the Editor in it has exited. driver.ps1 has one in each worktree, driver.py one for the machine.
+SESSION = (ENGINE / "_build" / "driver" / "harness-session.json" if WINDOWS else
            Path(os.environ.get("XDG_RUNTIME_DIR") or tempfile.gettempdir(), "rze-driver", "helper.sock"))
 
 
