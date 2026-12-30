@@ -162,12 +162,21 @@ The folder is read again on going there, on a search edit and on Refresh. Change
 ### Renaming, deleting and new folders
 
 - **Rename** (menu or F2): the tile's name becomes a text box; Enter renames, Escape or clicking elsewhere cancels. A name Windows can't use (characters, device names like `CON`), or one that's taken, shows why under the tile. Files keep their extension.
-- **Delete** (menu or Delete) asks first, then moves the file or folder into the editor's **trash**, `ProjectData\.Trash`.
+- **Delete** (menu or Delete) asks first, then moves the file or folder into the editor's **trash**, `ProjectData\.Trash`. On Windows, the question also says when the Recycle Bin can't take it, because it's too big, its drive has no Recycle Bin or that's turned off. It will then be permanently deleted once Undo can't put it back.
 - **New Folder** (the empty-space menu) makes "New Folder", numbered if that's taken, and starts renaming it.
 - A scene's or mesh's **thumbnail** is renamed and deleted with it.
 - The **open scene**, and folders holding it, can't be renamed or deleted; the greyed-out items say why.
 
-Each is a command (`Commands\AssetFileCommands.h/.cpp`: `RenameAssetCommand`, `DeleteAssetCommand`, `CreateFolderCommand`), so it's an [undo](Editor-Framework.md#undo-and-redo) step like a scene edit ("Undo Rename File"). The records check the files before acting, e.g. that the old name is still free, and say in the Log why when they can't. Undoing a delete restores the file and its thumbnails from the trash. A deleted file goes on to the Recycle Bin (the Trash on Linux) once the history drops its step, and the editor's trash is emptied there when the editor starts and closes (`AssetFiles::EmptyTrash`). It goes from its own folder, so the system records that folder and restoring it puts it back in the project: each numbered entry in the trash records the path in an `Original` file (with `\`, like every stored path), and `AssetFiles::Recycle` and `EmptyTrash` move the file back there just before sending it on. If something else has its name by then, or its folder has gone, it's sent from the trash, which the system then records instead. The commands publish `AssetFileChangedEvent`, which the Content Browser uses to re-read the folder, follow a renamed or removed folder in its history, keep the selection on what changed, and start renaming a new folder.
+Each is a command (`Commands\AssetFileCommands.h/.cpp`: `RenameAssetCommand`, `DeleteAssetCommand`, `CreateFolderCommand`), so it's an [undo](Editor-Framework.md#undo-and-redo) step like a scene edit ("Undo Rename File"). The records check the files before acting, e.g. that the old name is still free, and say in the Log why when they can't. Undoing a delete restores the file and its thumbnails from the trash. A deleted file goes on to the Recycle Bin (the Trash on Linux) once the history drops its step, and the editor's trash is emptied there when the editor starts and closes (`AssetFiles::EmptyTrash`). It goes from its own folder, so the system records that folder and restoring it puts it back in the project: each numbered entry in the trash records the path in an `Original` file (with `\`, like every stored path), and `AssetFiles::Recycle` and `EmptyTrash` move the file back there just before sending it on. If something else has its name by then, or its folder has gone, it's sent from the trash, which the system then records instead.
+
+**What the Recycle Bin can't take** (Windows only): `Shell::CheckRecycleBin` finds out when the Delete question opens. The answer is kept with the item, as an empty `MayDeletePermanently` file in its trash entry, so a redo, closing the editor or a later session doesn't ask again.
+
+- **If the user agreed,** the item is deleted permanently, without another question.
+- **If they weren't asked,** e.g. because the check was wrong, it's kept in the trash while the editor runs and when it starts. When the editor closes, Windows asks about something too big, and "No" keeps it until the next close. Where there's no Recycle Bin it's always kept, because Windows can delete it there without asking.
+
+The Log says where an item was and where it's kept when it can't be sent on. That also covers one that's open in another program.
+
+The commands publish `AssetFileChangedEvent`, which the Content Browser uses to re-read the folder, follow a renamed or removed folder in its history, keep the selection on what changed, and start renaming a new folder.
 
 | Input | Does |
 |---|---|
@@ -259,9 +268,9 @@ For each item:
 - `Editor\Src\UI\Panels\ContentBrowserPanel.h/.cpp`
 - `Editor\Src\Commands\AssetFileCommands.h/.cpp`, `Editor\Src\Services\AssetFiles.h/.cpp` — rename, delete, new folder, the trash
 - `Editor\Src\Services\ProjectWatcher.h/.cpp`, `Utils\Src\Utils\Platform\FolderWatcher.h` (change notifications on Windows, inotify on Linux) — changes on disk
-- `Utils\Src\Utils\Platform\Shell.h`, `Windows\ShellWindows.cpp`, `Linux\ShellLinux.cpp` — `ShowInFileBrowser`, `MoveToRecycleBin`, `GetFileBrowserName`, `GetRecycleBinName`
+- `Utils\Src\Utils\Platform\Shell.h`, `Windows\ShellWindows.cpp`, `Linux\ShellLinux.cpp` — `ShowInFileBrowser`, `CheckRecycleBin`, `MoveToRecycleBin`, `GetFileBrowserName`, `GetRecycleBinName`
 - `Editor\Src\Services\FolderNavigator.h/.cpp` — the folder a browser shows, its search and history
-- `Editor\Src\Services\FolderListing.h/.cpp` — `ListFolder`; `Utils\Src\Utils\Platform\FileNames.h/.cpp`, `Folders.h/.cpp` — naming rules, subfolders
+- `Editor\Src\Services\FolderListing.h/.cpp` — `ListFolder`; `Utils\Src\Utils\Platform\FileNames.h/.cpp`, `Folders.h/.cpp` — naming rules, subfolders, sizes
 - `Editor\Src\Services\Thumbnails.h/.cpp` — folders, `FindFor`, `IsUpToDate`, `Survey`
 - `Editor\Src\Services\ThumbnailRenderer.h/.cpp` (with `ThumbnailRenderJob`), `ThumbnailQueue.h/.cpp`, `MeshFraming.h/.cpp`
 - `Engine\Src\Game\CaptureBatchOperation.h/.cpp`, `Engine\Src\EngineCore\Resources\PendingResource.h/.cpp`, `Engine\Src\EngineCore\Async\AsyncOperationGroup.h/.cpp`
