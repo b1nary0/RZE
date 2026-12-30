@@ -6,8 +6,9 @@
 #include <chrono>
 #include <cstdlib>
 #include <cwchar>
+#include <filesystem>
+#include <memory>
 
-#include <process.h>
 #include <Windows.h>
 
 namespace
@@ -86,6 +87,42 @@ namespace
 		block.push_back(L'\0');
 		return block;
 	}
+
+	// Starts a child with no console window, and with these as its stdout and stderr. Both must be inheritable, and may be
+	// the same. A null standardError gives it none. It inherits nothing else: whatever other inheritable handles are
+	// open (e.g. the pipe of a child being started on another thread) stay ours. environment is a block from
+	// BuildEnvironmentBlock, or null to give it ours. Returns false if it couldn't be started.
+	bool StartChild(std::wstring& commandLine, DWORD creationFlags, std::wstring* environment, HANDLE standardOutput, HANDLE standardError, PROCESS_INFORMATION& outProcessInfo)
+	{
+		// Each named once: CreateProcessW refuses a list with the same handle twice
+		HANDLE inherited[] = { standardOutput, standardError };
+		const size_t inheritedCount = standardError != nullptr && standardError != standardOutput ? 2 : 1;
+
+		// The first call only says how much memory the list takes
+		SIZE_T attributesSize = 0;
+		InitializeProcThreadAttributeList(nullptr, 1, 0, &attributesSize);
+		const std::unique_ptr<unsigned char[]> attributesMemory = std::make_unique<unsigned char[]>(attributesSize);
+		const LPPROC_THREAD_ATTRIBUTE_LIST attributes = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(attributesMemory.get());
+		if (!InitializeProcThreadAttributeList(attributes, 1, 0, &attributesSize))
+		{
+			return false;
+		}
+
+		STARTUPINFOEXW startupInfo = {};
+		startupInfo.StartupInfo.cb = sizeof(startupInfo);
+		startupInfo.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+		startupInfo.StartupInfo.hStdInput = nullptr;
+		startupInfo.StartupInfo.hStdOutput = standardOutput;
+		startupInfo.StartupInfo.hStdError = standardError;
+		startupInfo.lpAttributeList = attributes;
+
+		// Inheriting stays on (TRUE): the list narrows it to the handles named
+		const bool bStarted = UpdateProcThreadAttribute(attributes, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, inherited, inheritedCount * sizeof(HANDLE), nullptr, nullptr)
+			&& CreateProcessW(nullptr, commandLine.data(), nullptr, nullptr, TRUE, creationFlags | CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT | EXTENDED_STARTUPINFO_PRESENT,
+				environment != nullptr ? environment->data() : nullptr, nullptr, &startupInfo.StartupInfo, &outProcessInfo);
+		DeleteProcThreadAttributeList(attributes);
+		return bStarted;
+	}
 }
 
 namespace Process
@@ -132,18 +169,11 @@ namespace Process
 		// Only the child's end is inherited
 		SetHandleInformation(readPipe, HANDLE_FLAG_INHERIT, 0);
 
-		STARTUPINFOW startupInfo = {};
-		startupInfo.cb = sizeof(startupInfo);
-		startupInfo.dwFlags = STARTF_USESTDHANDLES;
-		startupInfo.hStdInput = nullptr;
-		startupInfo.hStdOutput = writePipe;
-		startupInfo.hStdError = writePipe;
-
 		// /s takes the outer quotes off, so a path with spaces stays one argument
 		std::wstring commandLine = L"cmd.exe /s /c \"\"" + Conversions::StringToWString(scriptAbsolutePath) + L"\"\"";
 
 		PROCESS_INFORMATION processInfo = {};
-		const BOOL bStarted = CreateProcessW(nullptr, commandLine.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr, nullptr, &startupInfo, &processInfo);
+		const bool bStarted = StartChild(commandLine, 0, nullptr, writePipe, writePipe, processInfo);
 		// Closed here so the read below ends once the child (and anything it started) exits
 		CloseHandle(writePipe);
 		if (!bStarted)
@@ -194,13 +224,6 @@ namespace Process
 		// Where its stderr goes
 		HANDLE nullOutput = CreateFileW(L"NUL", GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, &inheritable, OPEN_EXISTING, 0, nullptr);
 
-		STARTUPINFOW startupInfo = {};
-		startupInfo.cb = sizeof(startupInfo);
-		startupInfo.dwFlags = STARTF_USESTDHANDLES;
-		startupInfo.hStdInput = nullptr;
-		startupInfo.hStdOutput = writePipe;
-		startupInfo.hStdError = nullOutput != INVALID_HANDLE_VALUE ? nullOutput : nullptr;
-
 		// With no application name, CreateProcessW looks the program up on PATH
 		std::wstring commandLine = QuoteArgument(Conversions::StringToWString(program));
 		for (const std::string& argument : arguments)
@@ -217,9 +240,8 @@ namespace Process
 		// Started suspended, so it's in the job (below) before it can start anything of its own
 		const std::chrono::steady_clock::time_point deadline = std::chrono::steady_clock::now() + options.Timeout;
 		PROCESS_INFORMATION processInfo = {};
-		const DWORD creationFlags = CREATE_NO_WINDOW | CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT;
-		const BOOL bStarted = CreateProcessW(nullptr, commandLine.data(), nullptr, nullptr, TRUE, creationFlags,
-			environment.empty() ? nullptr : environment.data(), nullptr, &startupInfo, &processInfo);
+		const bool bStarted = StartChild(commandLine, CREATE_SUSPENDED, environment.empty() ? nullptr : &environment,
+			writePipe, nullOutput != INVALID_HANDLE_VALUE ? nullOutput : nullptr, processInfo);
 		// Closed here so the read below ends once the child (and anything it started) exits
 		CloseHandle(writePipe);
 		if (nullOutput != INVALID_HANDLE_VALUE)
@@ -340,24 +362,27 @@ namespace Process
 
 	bool Start(const std::string& executableAbsolutePath, const std::vector<std::string>& arguments)
 	{
-		// _spawnv joins its arguments with spaces into one command line, which the new process splits again, so each
-		// is quoted to stay whole. The program's own path is its first argument.
-		std::vector<std::string> quoted;
-		quoted.reserve(arguments.size() + 1);
-		quoted.push_back("\"" + executableAbsolutePath + "\"");
+		// Both may be paths, which are in the system's code page, so not StringToWString, which reads UTF-8
+		const std::wstring executable = std::filesystem::path(executableAbsolutePath).wstring();
+		// The program's own path is its first argument
+		std::wstring commandLine = QuoteArgument(executable);
 		for (const std::string& argument : arguments)
 		{
-			quoted.push_back("\"" + argument + "\"");
+			commandLine += L" " + QuoteArgument(std::filesystem::path(argument).wstring());
 		}
 
-		std::vector<const char*> argv;
-		argv.reserve(quoted.size() + 1);
-		for (const std::string& argument : quoted)
+		// Not _spawnv, which has the child inherit every inheritable handle: a game launched just as Run or RunScript
+		// starts another child would hold that child's pipe open for as long as the game runs
+		STARTUPINFOW startupInfo = {};
+		startupInfo.cb = sizeof(startupInfo);
+		PROCESS_INFORMATION processInfo = {};
+		if (!CreateProcessW(executable.c_str(), commandLine.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &startupInfo, &processInfo))
 		{
-			argv.push_back(argument.c_str());
+			return false;
 		}
-		argv.push_back(nullptr);
 
-		return _spawnv(_P_NOWAIT, executableAbsolutePath.c_str(), argv.data()) != -1;
+		CloseHandle(processInfo.hThread);
+		CloseHandle(processInfo.hProcess);
+		return true;
 	}
 }

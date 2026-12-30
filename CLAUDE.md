@@ -23,6 +23,8 @@ driving the editor are covered by the `run-rze` skill (`.claude/skills/run-rze/`
 - **Paths written into files** (scenes, assets, configs) use `Filepath::GetSerializedPath()`, always `\`, so a file is
   the same whichever platform wrote it. Read a stored path through `Filepath`, never `std::filesystem::path` on the raw
   string: on Linux that doesn't split on `\` (`stem()` returns the whole path).
+- **Paths on Windows are in the system's code page** when they're in a `std::string`. Convert one with
+  `std::filesystem::path(x).wstring()`, not `StringToWString`, which reads UTF-8.
 - **Linux code assumes no particular desktop or distribution.** Follow the freedesktop.org specs or POSIX directly,
   rather than calling tools only some systems have (`gio`, KDE's or GNOME's). If one can't be avoided, carry on without
   it and log that. The `run-rze` driver is exempt.
