@@ -26,6 +26,13 @@ command above goes through it, and these work only there:
   driver.ps1 state                             # scene, modified, selection, undo, objects
   driver.ps1 object -Name <name>               # one object's GUID, parent, components and transform
   driver.ps1 realinput -On on|off              # let the real mouse and keyboard through, or block them (the default)
+  driver.ps1 jobload [-Seconds 10] [-Lane foreground|background] [-Folder Assets/3D/Sponza]
+                                               # keep the job system's workers busy decoding the folder's PNG images
+launch -Harness also takes -Cpus 0-3,16-19, to run the app on those hardware threads only.
+
+  driver.ps1 threadtest [-Threads 4,8,16] [-Runs 2] [-Phase 15] [-Workers N] [-Scene Sponza.scene]
+                                               # how the main and render threads do while the workers are busy
+                                               # (threadtest.ps1). It launches and closes sessions of its own.
 
 Every command concerns this worktree's Editor only, and close and quit only one that launch started. Worktrees can each
 have a harness session at once. A session without -Harness has the desktop to itself: it isn't launched while any other
@@ -33,7 +40,7 @@ Editor runs, and no harness session is launched beside it from another worktree.
 #>
 param(
 	[Parameter(Mandatory, Position = 0)]
-	[ValidateSet('launch', 'shot', 'click', 'dblclick', 'move', 'drag', 'scroll', 'key', 'info', 'alive', 'close', 'quit', 'state', 'object', 'realinput', 'helper')]
+	[ValidateSet('launch', 'shot', 'click', 'dblclick', 'move', 'drag', 'scroll', 'key', 'info', 'alive', 'close', 'quit', 'state', 'object', 'realinput', 'jobload', 'threadtest', 'helper')]
 	[string] $Action,
 	# launch: a scene in RZE\Assets\Scenes. Without it the app gets no -scene, and the Editor opens its own start scene.
 	[string] $Scene,
@@ -53,24 +60,60 @@ param(
 	[string] $AppArgs,
 	# helper only: -AppArgs, base64-encoded by launch -Harness
 	[string] $EncodedAppArgs,
-	# helper only: the pipe it answers on
+	# launch -Harness: run the app on these hardware threads only, e.g. '0-3,16-19'. The engine still sizes its worker pool
+	# for the whole CPU: -AppArgs '-workers N' sets that.
+	[string[]] $Cpus,
+	# helper: the pipe it answers on. launch -Harness makes a new one, unless threadtest gives it its own.
 	[string] $PipeName,
+	# helper, and launch for threadtest: the session ends with this process, however that ends
+	[int] $OwnerPid,
 	[int] $Notches,
 	# click, dblclick, drag in a harness session: modifiers held around the press and release, e.g. -Mods ctrl
 	[ValidateSet('ctrl', 'shift', 'alt')] [string[]] $Mods,
 	[string] $Name,
-	[ValidateSet('on', 'off')] [string] $On
+	[ValidateSet('on', 'off')] [string] $On,
+	# jobload: how long, on which lane, and the PNG images to decode (relative to RZE\). threadtest takes -Folder too.
+	[double] $Seconds = 10,
+	[ValidateSet('foreground', 'background')] [string] $Lane = 'foreground',
+	[string] $Folder = 'Assets/3D/Sponza',
+	# threadtest: the numbers of hardware threads to test, launches for each, seconds for each phase, and how many
+	# workers to run (0: as many as the engine would on that CPU)
+	[string[]] $Threads = '4,8,16',
+	[int] $Runs = 2,
+	[int] $Phase = 15,
+	[int] $Workers
 )
 
 $ErrorActionPreference = 'Stop'
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path
 $buildDir = Join-Path $repoRoot "RZE\_build\$Config"
+# threadtest.ps1 calls the driver through this: $PSCommandPath is its own path in there
+$driverPath = $PSCommandPath
+
+# Hardware threads as an affinity mask, from a list such as '0-3,16-19'. It holds the first 64, Windows' first processor
+# group. PowerShell passes an unquoted 0,1 as an array, and powershell -File as one string, so both are taken.
+function ConvertTo-CpuMask([string[]]$list) {
+	$mask = [long]0
+	foreach ($range in (($list -join ',') -split ',')) {
+		if ($range -notmatch '^\s*(\d{1,2})(?:-(\d{1,2}))?\s*$') { throw "-Cpus takes hardware threads, e.g. '0-3,16-19': '$range' isn't one" }
+		$first = [int]$Matches[1]
+		$last = if ($Matches[2]) { [int]$Matches[2] } else { $first }
+		if ($last -lt $first -or $last -ge [Math]::Min([Environment]::ProcessorCount, 64)) {
+			throw "-Cpus: this CPU has no hardware threads $range (it has 0-$([Environment]::ProcessorCount - 1))"
+		}
+		foreach ($cpu in $first..$last) { $mask = $mask -bor ([long]1 -shl $cpu) }
+	}
+	return $mask
+}
+# 0 leaves the app the whole CPU
+$cpuMask = if ($Cpus) { ConvertTo-CpuMask $Cpus } else { [long]0 }
+if ($Cpus -and $Action -eq 'launch' -and -not $Harness) { throw '-Cpus needs a harness session: launch -Harness' }
 # The helper is started with powershell -File, which gets its arguments with the quotes already stripped and can take
 # one starting with - (as '-gfxvalidation' does) for a parameter name, so launch -Harness hands it -AppArgs encoded
 if ($EncodedAppArgs) { $AppArgs = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($EncodedAppArgs)) }
 # The app's command line, for both launches. Empty when there's neither.
 $appCommandLine = @($(if ($Scene) { "-scene $Scene" }), $AppArgs).Where({ $_ }) -join ' '
-$appArgsNote = if ($AppArgs) { " args='$AppArgs'" } else { '' }
+$appArgsNote = "$(if ($AppArgs) { " args='$AppArgs'" })$(if ($Cpus) { " cpus=$($Cpus -join ',')" })"
 
 # What a session leaves for the next call, which is a process of its own. In the worktree, so each has its own, and
 # removing a worktree removes it. dev.py reads the harness session's file here too.
@@ -150,10 +193,16 @@ public static class RzeHarnessHelper
     static readonly Dictionary<long, string> s_replies = new Dictionary<long, string>();
     static bool s_isReady;
     static long s_nextId;
+    static volatile bool s_isOwnerGone;
     static readonly Regex s_id = new Regex("^\\{\"id\":(-?\\d+)");
     const string k_prefix = "RZEHARNESS ";
 
-    public static int Run(string exe, string arguments, string workingDirectory, string pipeName, string logPath)
+    // Whether the session ended because its owner did
+    public static bool IsOwnerGone { get { return s_isOwnerGone; } }
+
+    // cpuMask limits the harness to those hardware threads (0: no limit). With an ownerPid, the session ends when that
+    // process does.
+    public static int Run(string exe, string arguments, string workingDirectory, string pipeName, string logPath, long cpuMask, int ownerPid)
     {
         // Without this, Process.Start writes a UTF-8 byte order mark to the harness's stdin
         Console.InputEncoding = new UTF8Encoding(false);
@@ -164,7 +213,12 @@ public static class RzeHarnessHelper
         info.RedirectStandardInput = true;
         info.RedirectStandardOutput = true;
         info.StandardOutputEncoding = new UTF8Encoding(false);
+        // A process starts with its parent's affinity, so the harness has its limit from its first thread on
+        Process self = Process.GetCurrentProcess();
+        IntPtr ownAffinity = self.ProcessorAffinity;
+        if (cpuMask != 0) { self.ProcessorAffinity = new IntPtr(cpuMask); }
         s_process = Process.Start(info);
+        self.ProcessorAffinity = ownAffinity;
         s_stdin = s_process.StandardInput;
         s_stdin.AutoFlush = true;
 
@@ -172,12 +226,30 @@ public static class RzeHarnessHelper
         reader.IsBackground = true;
         reader.Start();
 
+        if (ownerPid != 0)
+        {
+            Thread watcher = new Thread(() => WatchOwner(ownerPid));
+            watcher.IsBackground = true;
+            watcher.Start();
+        }
+
         try { return Serve(pipeName); }
         finally
         {
             // However the helper ends, it doesn't leave the harness running with nobody to drive or close it
             if (!s_process.HasExited) { s_process.Kill(); s_process.WaitForExit(15000); }
         }
+    }
+
+    static void WatchOwner(int ownerPid)
+    {
+        try { Process.GetProcessById(ownerPid).WaitForExit(); }
+        catch (ArgumentException) { } // It has already gone
+        s_isOwnerGone = true;
+        // So a request that's waiting for the harness ends too
+        try { s_process.Kill(); }
+        catch (InvalidOperationException) { } // It has already exited
+        catch (System.ComponentModel.Win32Exception) { } // It's exiting now
     }
 
     static int Serve(string pipeName)
@@ -191,6 +263,7 @@ public static class RzeHarnessHelper
                 // Once the harness is gone, a helper nobody asks about for a minute stops by itself
                 while (!waiting.AsyncWaitHandle.WaitOne(1000))
                 {
+                    if (s_isOwnerGone) { return 0; }
                     if (s_process.HasExited && exitedAt == DateTime.MaxValue) { exitedAt = DateTime.Now; }
                     if ((DateTime.Now - exitedAt).TotalSeconds > 60) { return 0; }
                 }
@@ -203,8 +276,12 @@ public static class RzeHarnessHelper
                 string reply;
                 try { reply = Handle(line); }
                 catch (Exception e) { reply = "{\"ok\":false,\"error\":" + Quote("helper: " + e.Message) + "}"; }
-                answer.WriteLine(reply);
-                server.WaitForPipeDrain();
+                try
+                {
+                    answer.WriteLine(reply);
+                    server.WaitForPipeDrain();
+                }
+                catch (IOException) { } // The caller was stopped while it waited. The session goes on without it.
                 if (stop) { return 0; }
             }
         }
@@ -353,6 +430,13 @@ function Save-HarnessSession($helper, [int]$harnessPid) {
 	New-Item -ItemType Directory -Force $stateDir | Out-Null
 	@{ HelperPid = $helper.Id; HelperStarted = (Get-StartTicks $helper); HarnessPid = $harnessPid; Config = $Config; PipeName = $harnessPipeName } |
 		ConvertTo-Json | Set-Content $harnessStateFile -Encoding UTF8
+}
+
+# Removes the session's file if it's the session on this pipe
+function Remove-SessionRecord([string]$pipe) {
+	if ((Test-Path $harnessStateFile) -and (Get-Content $harnessStateFile -Raw | ConvertFrom-Json).PipeName -eq $pipe) {
+		Remove-Item $harnessStateFile -Force
+	}
 }
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -508,7 +592,16 @@ function MoveTo($w, $cx, $cy) {
 # The hidden helper of a harness session (launch -Harness starts it); runs until the session ends
 if ($Action -eq 'helper') {
 	Add-Type -TypeDefinition $harnessHelperSource -ReferencedAssemblies System.Core
-	exit [RzeHarnessHelper]::Run((Join-Path $buildDir 'EditorHarness.exe'), $appCommandLine, $buildDir, $harnessPipeName, $harnessAppLog)
+	$code = [RzeHarnessHelper]::Run((Join-Path $buildDir 'EditorHarness.exe'), $appCommandLine, $buildDir, $harnessPipeName, $harnessAppLog, $cpuMask, $OwnerPid)
+	# Nobody is left to close the session
+	if ([RzeHarnessHelper]::IsOwnerGone) { Remove-SessionRecord $harnessPipeName; $null = Restore-ImguiIni }
+	exit $code
+}
+
+if ($Action -eq 'threadtest') {
+	. (Join-Path $PSScriptRoot 'threadtest.ps1')
+	Invoke-ThreadTest
+	exit 0
 }
 
 if ($Action -eq 'launch') { Assert-CanLaunch }
@@ -518,11 +611,13 @@ if ($Action -eq 'launch' -and $Harness) {
 	if (-not (Test-Path $exe)) { throw "Not built: $exe" }
 	$restoredLeftover = if ($KeepImguiIni) { Restore-ImguiIni } else { Backup-ImguiIni }
 
-	$harnessPipeName = "rze-driver-$([guid]::NewGuid().ToString('N'))"
+	$harnessPipeName = if ($PipeName) { $PipeName } else { "rze-driver-$([guid]::NewGuid().ToString('N'))" }
 	$helperArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"", 'helper', '-Config', $Config,
 		'-PipeName', $harnessPipeName)
 	# Each only when it's given: Start-Process refuses an empty argument
 	if ($Scene) { $helperArgs += '-Scene', $Scene }
+	if ($Cpus) { $helperArgs += '-Cpus', ($Cpus -join ',') }
+	if ($OwnerPid) { $helperArgs += '-OwnerPid', $OwnerPid }
 	if ($AppArgs) { $helperArgs += '-EncodedAppArgs', [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($AppArgs)) }
 	$helper = Start-Process powershell.exe -WindowStyle Hidden -PassThru -ArgumentList $helperArgs
 	# Before the helper answers, so close and quit can reach the session if this call is interrupted
@@ -594,6 +689,10 @@ if ($session) {
 			$null = Invoke-Harness @{ cmd = 'realinput'; on = ($On -eq 'on') }
 			"real input $(if ($On -eq 'on') { 'allowed' } else { 'blocked' }) (harness)"
 		}
+		'jobload' {
+			$reply = Invoke-Harness @{ cmd = 'jobload'; seconds = $Seconds; lane = $Lane; folder = $Folder } ([int]$Seconds + 30)
+			$reply | Select-Object * -ExcludeProperty id, ok | ConvertTo-Json -Compress
+		}
 		'close' {
 			$timeout = if ($PSBoundParameters.ContainsKey('TimeoutSeconds')) { $TimeoutSeconds } else { 30 }
 			# As the window's close button does: unsaved changes are asked about first. Nothing to send if it has already
@@ -617,7 +716,7 @@ if ($session) {
 	}
 	exit 0
 }
-if ($Action -in 'state', 'object', 'realinput') { throw "$Action works in harness sessions only: driver.ps1 launch -Harness" }
+if ($Action -in 'state', 'object', 'realinput', 'jobload') { throw "$Action works in harness sessions only: driver.ps1 launch -Harness" }
 
 switch ($Action) {
 	'launch' {

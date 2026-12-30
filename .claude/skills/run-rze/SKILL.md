@@ -128,6 +128,14 @@ Every command in the table above goes through the harness while a harness sessio
 | `state` | The Editor's state as JSON: scene, modified, loading, selection, canUndo/canRedo, atSavePoint, objects. |
 | `object -Name N` | One object: GUID, parent, components, position, rotation, scale. |
 | `realinput -On on\|off` | Lets the real mouse and keyboard through, or blocks them again (the default). |
+| `jobload [-Seconds 10] [-Lane foreground\|background] [-Folder Assets/3D/Sponza]` | Keeps the job system's workers busy decoding that folder's PNG images, uploading nothing, and answers with how many it decoded. |
+
+Two more:
+
+| command | what it does |
+|---|---|
+| `launch -Harness -Cpus 0-3,16-19` | Runs the app on those hardware threads only (the first 64 can be named). The engine still sizes its worker pool for the whole CPU, so add `-AppArgs '-workers N'`. |
+| `threadtest [-Threads 4,8,16] [-Runs 2] [-Phase 15] [-Workers N] [-Scene Sponza.scene] [-Folder ...]` | How the main and render threads do while the workers are busy ([below](#threads-under-load-threadtest)). It launches and closes harness sessions of its own, so close yours first. |
 
 How it works, and what to know:
 - **Each call is its own process**, so `launch -Harness` starts a hidden helper (`driver.ps1 helper`) that holds the
@@ -142,6 +150,22 @@ How it works, and what to know:
   it to go before refusing.
 - If the helper dies, it closes its harness on the way out, and the next call finds no session. If the helper was killed,
   the next call ends the harness it left.
+
+### Threads under load (`threadtest`)
+
+`driver.ps1 threadtest` (its code is in `threadtest.ps1`) is the Windows version of `driver.py threadtest`, with the
+same phases and the same table. **Threads competing for the CPU**, under Linux's **Profiling**, describes both.
+- **Leave the PC alone while it runs**, with nothing building. The Editor's window needs the focus, since Windows
+  favours the focused program. Without it in a launch's quiet phase, the test stops and names the window that has
+  it. If it's lost later, the output ends with a warning.
+- **At 4 hardware threads, use five runs:** `threadtest -Threads 4 -Runs 5 -Phase 8`, about 5 minutes.
+- **How long threads waited for a CPU is sampled**, about every 1.2 ms. Windows counts it exactly only for
+  administrators (event tracing). Against known waits, the samples read 2 to 28 ms a second low.
+- **The render thread is found by where it started:** the busiest of the threads that began in the C runtime, as the
+  engine's do. NVIDIA's own threads can use more CPU than it.
+- **The busy program is the test itself:** a loop for each hardware thread the Editor may use, in the test's process.
+- **Stopping it is safe**, during a launch too. Ctrl+C ends its own session and puts `imgui.ini` back. If the test is
+  killed, the session's helper notices and does the same.
 
 Scenes live in `RZE\Assets\Scenes\`:
 - `DrawLineTest.scene`: small; NeckMech (5 sub-meshes), M4, and a directional light.
@@ -284,7 +308,7 @@ downscales a 2560-wide image to 2000, so multiply what you measure by 1.28.
 | `clip get`, `clip set TEXT` | The system clipboard (wl-paste, wl-copy), to check ImGui's copy and paste. |
 | `optick [--seconds 2] [--out raw.bin] [--scopes A,B] [--subtract C] [--top N] [--worst N] [--thread NAME]` | Takes an Optick capture over the network, as Optick's viewer does, and counts what arrived. Debug and Development only. With `--scopes`, also decodes it: the main thread's frames (mean, median, p95, p99) and each scope's time a frame and share of the frame; `--subtract` takes those scopes' time off each frame first (e.g. `ObjectBrowserPanel::Draw(`, whose cost grows with the scene); `--top` lists the costliest scopes, and `--worst` the longest frames with what took their time. `--thread "Render Thread"` reports on that thread instead: its frames are its batches of commands. A name matches any scope containing it, as `OPTICK_EVENT()` names scopes by signature (`void GameScene::Update()`). Launch with `-- -vsync 0`, or a fast frame measures the display's refresh. A capture now and then arrives empty (only a handshake); take it again. |
 | `jobload [--seconds 10] [--lane foreground\|background] [--folder Assets/3D/Sponza]` | Harness sessions only: keeps the job system's workers busy decoding that folder's PNG images, uploading nothing, and answers with how many it decoded. |
-| `threadtest [--threads 4,8,16] [--runs 2] [--phase 15] [--workers N] [--scene X.scene] [--nested]` | How the main and render threads do while the workers are busy (below). Linux only. |
+| `threadtest [--threads 4,8,16] [--runs 2] [--phase 15] [--workers N] [--scene X.scene] [--nested]` | How the main and render threads do while the workers are busy (below). |
 | `launch --renderdoc ...`, then `renderdoc-capture [--timeout 30]` | Runs the app under `renderdoccmd` (`sudo dnf install renderdoc`), then captures the next frame: presses RenderDoc's capture key (F12), waits for the `.rdc`, saves its thumbnail beside it and counts its draws, dispatches, debug groups and GL calls. Captures go to `$XDG_RUNTIME_DIR/rze-driver/renderdoc/`; open one with `qrenderdoc <file.rdc>`. |
 
 How it works, and what to know:
@@ -367,10 +391,8 @@ How it works, and what to know:
   - It takes about 80 s a launch at the default 15 s a phase, so about 8 minutes in all.
   - At 4 hardware threads the runs differ (foreground p99 from 6.97 to 8.48 ms over five), so two aren't enough there:
     use `--threads 4 --runs 5 --phase 8`, and read the "p99 by run" column.
-  - It's Linux only: it needs `taskset` and the kernel's per-thread waiting times, and stops before launching if either
-    is missing. `driver.ps1` has neither `threadtest` nor `jobload` yet
-    ([RZE-401](https://linear.app/rze/issue/RZE-401)). `-workers` and EditorHarness's own `jobload` command work on both
-    platforms.
+  - It needs `taskset` and the kernel's per-thread waiting times, and stops before launching if either is missing.
+  - `driver.ps1 threadtest` does the same on Windows ([its differences](#threads-under-load-threadtest)).
 - **An Optick capture from code** (a temporary hook in `RZE_Engine::Run`) goes before `OPTICK_FRAME("Main")`, and passes
   `force = false` to `StartCapture`, `StopCapture` and `SaveCapture`. Stop and save on separate frames: Optick keeps one
   pending state, so a save in the same frame replaces the stop.
