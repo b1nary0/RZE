@@ -71,14 +71,15 @@ namespace
 	}
 
 	// Moves path into the trash unless that can't be done any more; not IsInTrash if it wasn't
-	Editor::TrashedItem TryTrash(EditorContext& context, const Filepath& path, const std::string& action)
+	Editor::TrashedItem TryTrash(EditorContext& context, const Filepath& path, bool mayDeletePermanently, const std::string& action)
 	{
 		std::string whyNot = path.Exists() ? Editor::AssetFiles::GetWhyInUse(path, GetOpenScene(context)) : std::string("It isn't there any more");
 		Editor::TrashedItem item;
 		item.Original = path;
+		item.MayDeletePermanently = mayDeletePermanently;
 		if (whyNot.empty())
 		{
-			item = Editor::AssetFiles::MoveToTrash(path);
+			item = Editor::AssetFiles::MoveToTrash(path, mayDeletePermanently);
 			if (!item.IsInTrash())
 			{
 				whyNot = "It, or something in it, may be open in another program";
@@ -173,7 +174,7 @@ namespace
 		{
 			if (!m_item.IsInTrash())
 			{
-				m_item = TryTrash(context, m_item.Original, "redo deleting");
+				m_item = TryTrash(context, m_item.Original, m_item.MayDeletePermanently, "redo deleting");
 			}
 		}
 
@@ -284,15 +285,16 @@ namespace Editor
 		return true;
 	}
 
-	DeleteAssetCommand::DeleteAssetCommand(const Filepath& path)
+	DeleteAssetCommand::DeleteAssetCommand(const Filepath& path, bool mayDeletePermanently)
 		: m_path(path)
+		, m_mayDeletePermanently(mayDeletePermanently)
 	{
 	}
 
 	bool DeleteAssetCommand::Execute(EditorContext& context)
 	{
 		const bool isFolder = IsFolder(m_path);
-		const TrashedItem item = TryTrash(context, m_path, "delete");
+		const TrashedItem item = TryTrash(context, m_path, m_mayDeletePermanently, "delete");
 		if (!item.IsInTrash())
 		{
 			return false;

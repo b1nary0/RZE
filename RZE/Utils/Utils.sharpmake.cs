@@ -16,5 +16,11 @@ public class Utils : BaseProject
         conf.Output = Configuration.OutputType.Lib;
 
         UsePrecompiledHeader(conf, target, "UtilsPCH");
+
+        if (target.Platform == Platform.win64)
+        {
+            // DwmGetWindowAttribute (Platform/Windows/ShellWindows.cpp)
+            conf.LibraryFiles.Add("dwmapi");
+        }
     }
 }

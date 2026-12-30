@@ -56,6 +56,7 @@ namespace Editor
 	struct ContentBrowserPanel::DeletePrompt
 	{
 		Filepath Path;
+		Shell::ERecycleCheck RecycleBin = Shell::ERecycleCheck::Fits;
 		// Opened from Draw, since a request can come from inside a menu, whose ID stack the popup mustn't use
 		bool ShouldOpen = true;
 	};
@@ -98,7 +99,7 @@ namespace Editor
 			{ "Rename", [this](const Filepath& file) { m_grid.BeginRename(file); }, nullptr, "F2",
 				"Anything that refers to it by path, like a scene using a mesh, isn't updated", whyInUse },
 			{ "Delete", [this](const Filepath& file) { RequestDelete(file); }, nullptr, "Delete",
-				std::string("Undo puts it back; it goes to the ") + Shell::GetRecycleBinName() + " once it drops out of the undo history", whyInUse },
+				std::string("Undo puts it back; it goes to the ") + Shell::GetRecycleBinName() + ", if that can take it, once it drops out of the undo history", whyInUse },
 		};
 		options.ValidateName = [](const FolderEntry& entry, const std::string& name) { return FileNames::ResolveRename(entry.Path, entry.IsFolder, name).Error; };
 		options.Rename = [this, &context](const FolderEntry& entry, const std::string& name) { Rename(context, entry, name); };
@@ -365,11 +366,20 @@ namespace Editor
 		}
 
 		const Filepath path = m_deletePrompt->Path;
+		const Shell::ERecycleCheck recycleBin = m_deletePrompt->RecycleBin;
 		const FolderEntry* const entry = m_navigator.FindEntry(path);
 		ImGui::Text("Delete \"%s\"?", path.GetFileName().c_str());
 		if (entry != nullptr && entry->IsFolder)
 		{
 			ImGui::TextUnformatted("Everything in it goes too.");
+		}
+		if (recycleBin != Shell::ERecycleCheck::Fits)
+		{
+			const std::string binName = Shell::GetRecycleBinName();
+			ImGui::TextUnformatted((recycleBin == Shell::ERecycleCheck::TooBig
+				? "It's too big for the " + binName + "."
+				: "Its drive has no " + binName + ", or it's turned off.").c_str());
+			ImGui::TextUnformatted("It will be permanently deleted once Undo can't put it back, e.g. when the editor closes.");
 		}
 		ImGui::TextDisabled("Undo (Ctrl+Z) puts it back.");
 		ImGui::TextDisabled("Anything that refers to it by path, like a scene using a mesh, isn't updated.");
@@ -387,7 +397,7 @@ namespace Editor
 		}
 		if (isConfirmed)
 		{
-			Delete(context, path);
+			Delete(context, path, recycleBin != Shell::ERecycleCheck::Fits);
 		}
 
 		ImGui::EndPopup();
@@ -450,11 +460,13 @@ namespace Editor
 	{
 		m_deletePrompt = std::make_unique<DeletePrompt>();
 		m_deletePrompt->Path = path;
+		// Once, since it measures a folder
+		m_deletePrompt->RecycleBin = Shell::CheckRecycleBin(path);
 	}
 
-	void ContentBrowserPanel::Delete(EditorContext& context, const Filepath& path)
+	void ContentBrowserPanel::Delete(EditorContext& context, const Filepath& path, bool mayDeletePermanently)
 	{
-		context.GetCommands().Push<DeleteAssetCommand>(path);
+		context.GetCommands().Push<DeleteAssetCommand>(path, mayDeletePermanently);
 	}
 
 	void ContentBrowserPanel::CreateFolder(EditorContext& context)

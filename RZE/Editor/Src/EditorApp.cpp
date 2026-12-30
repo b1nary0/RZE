@@ -93,7 +93,7 @@ namespace Editor
 		m_context.GetPanels().CreatePanels(m_context);
 
 		// Nothing can restore what's left from a session that didn't close cleanly
-		AssetFiles::EmptyTrash();
+		AssetFiles::EmptyTrash(Shell::EUnrecyclable::Keep);
 		m_context.GetProjectWatcher().Start();
 		m_context.GetVersionCheck().Start();
 
@@ -260,7 +260,7 @@ namespace Editor
 		m_context.GetFileBrowser().ShutDown();
 		m_mainMenuBar.ShutDown();
 		// Undo can't restore deleted files once the editor closes
-		AssetFiles::EmptyTrash();
+		AssetFiles::EmptyTrash(Shell::EUnrecyclable::Ask);
 
 		RZE_Application::ShutDown();
 	}

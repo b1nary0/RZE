@@ -6,6 +6,7 @@
 
 #include <TestFolder.h>
 
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -55,4 +56,24 @@ TEST_CASE("Folders::FindFiles finds files with the extension in subfolders too, 
 TEST_CASE("Folders::FindFiles finds nothing in a folder that doesn't exist")
 {
 	CHECK(Folders::FindFiles(Filepath("UnitTestsTemp_NoSuchFolder"), ".scene").empty());
+}
+
+TEST_CASE("Folders::IsBiggerThan adds up every file under a folder, or takes a file's own size")
+{
+	const ScopedTestFolder folder("UnitTestsTemp_Folders");
+	const Filepath tank = folder.AddFile("Vehicles/Tank.bin");
+	const Filepath plane = folder.AddFile("Vehicles/Air/Plane.bin");
+	folder.AddFolder("Vehicles/Empty");
+	std::filesystem::resize_file(tank.GetAbsolutePath(), 60);
+	std::filesystem::resize_file(plane.GetAbsolutePath(), 40);
+
+	CHECK(Folders::IsBiggerThan(folder.Get(), 99));
+	CHECK_FALSE(Folders::IsBiggerThan(folder.Get(), 100));
+	CHECK(Folders::IsBiggerThan(tank, 59));
+	CHECK_FALSE(Folders::IsBiggerThan(tank, 60));
+}
+
+TEST_CASE("Folders::IsBiggerThan is false for a path that isn't there")
+{
+	CHECK_FALSE(Folders::IsBiggerThan(Filepath("UnitTestsTemp_NoSuchFolder"), 0));
 }

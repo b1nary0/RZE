@@ -59,7 +59,8 @@ namespace Editor
 		void Rename(EditorContext& context, const FolderEntry& entry, const std::string& name);
 		// Asks first (DrawDeletePrompt)
 		void RequestDelete(const Filepath& path);
-		void Delete(EditorContext& context, const Filepath& path);
+		// mayDeletePermanently: the prompt said the Recycle Bin can't take it (DeleteAssetCommand)
+		void Delete(EditorContext& context, const Filepath& path, bool mayDeletePermanently);
 		// "New Folder" in the current folder, numbered if taken, then renames it
 		void CreateFolder(EditorContext& context);
 

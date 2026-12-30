@@ -71,4 +71,33 @@ namespace Folders
 		}
 		return files;
 	}
+
+	bool IsBiggerThan(const Filepath& path, U64 limit)
+	{
+		std::error_code error;
+		const std::filesystem::path root(path.GetAbsolutePath());
+		if (!std::filesystem::is_directory(root, error))
+		{
+			const U64 size = std::filesystem::file_size(root, error);
+			return !error && size > limit;
+		}
+
+		U64 total = 0;
+		std::filesystem::recursive_directory_iterator item(root, std::filesystem::directory_options::skip_permission_denied, error);
+		while (!error && item != std::filesystem::recursive_directory_iterator())
+		{
+			std::error_code sizeError;
+			if (item->is_regular_file(sizeError))
+			{
+				const U64 size = item->file_size(sizeError);
+				total += sizeError ? 0 : size;
+				if (total > limit)
+				{
+					return true;
+				}
+			}
+			item.increment(error);
+		}
+		return false;
+	}
 }

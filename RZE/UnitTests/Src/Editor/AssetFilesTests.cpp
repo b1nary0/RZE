@@ -11,6 +11,7 @@
 #include <vector>
 
 using namespace Editor;
+using Shell::EUnrecyclable;
 
 namespace
 {
@@ -74,11 +75,13 @@ namespace
 		explicit FakeRecycleBin(bool accepts)
 		{
 			s_sent.clear();
+			s_unrecyclable.clear();
 			s_accepts = accepts;
 		}
 
-		static bool Send(const Filepath& path)
+		static bool Send(const Filepath& path, Shell::EUnrecyclable unrecyclable)
 		{
+			s_unrecyclable.push_back(unrecyclable);
 			s_sent.push_back(path.GetRelativePath());
 			if (!s_accepts)
 			{
@@ -90,13 +93,17 @@ namespace
 		}
 
 		const std::vector<std::string>& GetSent() const { return s_sent; }
+		// What was to happen to each if it couldn't take it
+		const std::vector<Shell::EUnrecyclable>& GetUnrecyclable() const { return s_unrecyclable; }
 
 	private:
 		static std::vector<std::string> s_sent;
+		static std::vector<Shell::EUnrecyclable> s_unrecyclable;
 		static bool s_accepts;
 	};
 
 	std::vector<std::string> FakeRecycleBin::s_sent;
+	std::vector<Shell::EUnrecyclable> FakeRecycleBin::s_unrecyclable;
 	bool FakeRecycleBin::s_accepts = true;
 
 	Filepath GetTrashEntry(const TrashedItem& item)
@@ -327,11 +334,48 @@ TEST_CASE("AssetFiles::EmptyTrash sends each item from where it was, even two th
 	REQUIRE(second.IsInTrash());
 	const FakeRecycleBin recycleBin(true);
 
-	AssetFiles::EmptyTrash(&FakeRecycleBin::Send);
+	AssetFiles::EmptyTrash(EUnrecyclable::Ask, &FakeRecycleBin::Send);
 
 	CHECK(recycleBin.GetSent() == std::vector<std::string>{ tank.GetRelativePath(), tank.GetRelativePath() });
 	CHECK_FALSE(tank.Exists());
 	CHECK_FALSE(AssetFiles::GetTrashFolder().Exists());
+}
+
+TEST_CASE("AssetFiles::Recycle and EmptyTrash only delete permanently what the user agreed to")
+{
+	const ScopedTestFolder folder("UnitTestsTemp_AssetFiles");
+	const Filepath tank = folder.AddFile("UnitTestsTempTank.meshasset");
+	const Filepath plane = folder.AddFile("UnitTestsTempPlane.meshasset");
+
+	SUBCASE("Recycle")
+	{
+		const TrashedItem agreed = AssetFiles::MoveToTrash(tank, true);
+		const ScopedTrashCleanup agreedCleanup(agreed);
+		const TrashedItem unasked = AssetFiles::MoveToTrash(plane);
+		const ScopedTrashCleanup unaskedCleanup(unasked);
+		const FakeRecycleBin recycleBin(true);
+
+		CHECK(AssetFiles::Recycle(agreed, &FakeRecycleBin::Send));
+		CHECK(AssetFiles::Recycle(unasked, &FakeRecycleBin::Send));
+
+		// Only EmptyTrash may ask
+		CHECK(recycleBin.GetUnrecyclable() == std::vector<EUnrecyclable>{ EUnrecyclable::Delete, EUnrecyclable::Keep });
+	}
+
+	// As in a later session, which only has what's on disk
+	SUBCASE("EmptyTrash")
+	{
+		const TrashedItem agreed = AssetFiles::MoveToTrash(tank, true);
+		const ScopedTrashCleanup agreedCleanup(agreed);
+		const TrashedItem unasked = AssetFiles::MoveToTrash(plane);
+		const ScopedTrashCleanup unaskedCleanup(unasked);
+		const FakeRecycleBin recycleBin(true);
+
+		AssetFiles::EmptyTrash(EUnrecyclable::Ask, &FakeRecycleBin::Send);
+
+		REQUIRE(recycleBin.GetSent() == std::vector<std::string>{ tank.GetRelativePath(), plane.GetRelativePath() });
+		CHECK(recycleBin.GetUnrecyclable() == std::vector<EUnrecyclable>{ EUnrecyclable::Delete, EUnrecyclable::Ask });
+	}
 }
 
 TEST_CASE("AssetFiles::EmptyTrash sends an item from the trash if its entry doesn't say where it was")
@@ -347,7 +391,7 @@ TEST_CASE("AssetFiles::EmptyTrash sends an item from the trash if its entry does
 	std::filesystem::remove(original.GetAbsolutePath());
 	const FakeRecycleBin recycleBin(true);
 
-	AssetFiles::EmptyTrash(&FakeRecycleBin::Send);
+	AssetFiles::EmptyTrash(EUnrecyclable::Ask, &FakeRecycleBin::Send);
 
 	CHECK(recycleBin.GetSent() == std::vector<std::string>{ item.InTrash.GetRelativePath() });
 	CHECK_FALSE(tank.Exists());
@@ -363,7 +407,7 @@ TEST_CASE("AssetFiles::EmptyTrash leaves an entry the Recycle Bin won't take, wi
 	REQUIRE(item.IsInTrash());
 	const FakeRecycleBin recycleBin(false);
 
-	AssetFiles::EmptyTrash(&FakeRecycleBin::Send);
+	AssetFiles::EmptyTrash(EUnrecyclable::Ask, &FakeRecycleBin::Send);
 
 	CHECK(recycleBin.GetSent() == std::vector<std::string>{ tank.GetRelativePath() });
 	CHECK_FALSE(tank.Exists());

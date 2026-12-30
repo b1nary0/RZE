@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Utils/Platform/Filepath.h>
+#include <Utils/PrimitiveDefs.h>
 
 #include <string>
 #include <vector>
@@ -14,4 +15,8 @@ namespace Folders
 	// Every file under folder, in its subfolders too, with extension (e.g. ".scene", ignoring case), sorted by path.
 	// Empty if the folder doesn't exist.
 	std::vector<Filepath> FindFiles(const Filepath& folder, const std::string& extension);
+
+	// Whether a file, or every file under a folder together, is bigger than limit bytes. Stops adding up once it is.
+	// Files whose size can't be read don't count.
+	bool IsBiggerThan(const Filepath& path, U64 limit);
 }

@@ -4,6 +4,7 @@
 
 #include <Asset/AssetPaths.h>
 
+#include <Utils/DebugUtils/Debug.h>
 #include <Utils/Platform/File.h>
 #include <Utils/Platform/Folders.h>
 #include <Utils/Platform/Shell.h>
@@ -14,11 +15,12 @@
 
 namespace
 {
-	// In each of the trash's numbered folders: the deleted file or folder, its thumbnails, and a text file holding the
-	// path it was at
+	// In each of the trash's numbered folders: the deleted file or folder, its thumbnails, a text file holding the path
+	// it was at, and an empty file if the user agreed to it being deleted permanently
 	constexpr char k_itemFolder[] = "Item";
 	constexpr char k_thumbnailsFolder[] = "Thumbnails";
 	constexpr char k_originalFile[] = "Original";
+	constexpr char k_mayDeletePermanentlyFile[] = "MayDeletePermanently";
 
 	// The rendered thumbnails of path, or of the scenes and meshes anywhere in it if it's a folder
 	std::vector<Filepath> FindThumbnailsOf(const Filepath& path)
@@ -98,25 +100,44 @@ namespace
 		return Filepath(path);
 	}
 
+	Filepath GetMayDeletePermanentlyFile(const Filepath& entry)
+	{
+		return Filepath(entry.GetRelativePath() + "/" + k_mayDeletePermanentlyFile);
+	}
+
+	// Says where an item is that couldn't be sent on, since the Content Browser doesn't show the trash
+	void ReportKept(const Filepath& original, const Filepath& keptAt)
+	{
+		RZE_LOG_WARNING_ARGS("Couldn't move %s to the %s, so it's kept in %s. It may be open in another program, or the %s can't take it.",
+			original.IsValid() ? original.GetRelativePath().c_str() : keptAt.GetFileName().c_str(), Shell::GetRecycleBinName(),
+			keptAt.GetRelativePath().c_str(), Shell::GetRecycleBinName());
+	}
+
 	// Sends inTrash to the Recycle Bin from original, where it was, so the Recycle Bin records that folder. It's sent from
 	// the trash instead if original is invalid or another item's, something else has its name now, or the folder it was
 	// in has gone. False if it couldn't, and it's put back in the trash then.
-	bool SendOn(const Filepath& inTrash, const Filepath& original, Editor::AssetFiles::SendToRecycleBin sendToRecycleBin)
+	bool SendOn(const Filepath& inTrash, const Filepath& original, Shell::EUnrecyclable unrecyclable, Editor::AssetFiles::SendToRecycleBin sendToRecycleBin)
 	{
 		// File::Move refuses a name that's taken, and a folder that isn't there
 		const bool isBack = original.IsValid() && original.GetFileName() == inTrash.GetFileName() && File::Move(inTrash, original);
 		if (!isBack)
 		{
-			return sendToRecycleBin(inTrash);
+			const bool isSent = sendToRecycleBin(inTrash, unrecyclable);
+			if (!isSent)
+			{
+				ReportKept(original, inTrash);
+			}
+			return isSent;
 		}
 
-		if (sendToRecycleBin(original))
+		if (sendToRecycleBin(original, unrecyclable))
 		{
 			return true;
 		}
 
 		// For EmptyTrash to try again; if this fails too, it stays where it was, as an undo would leave it
-		File::Move(original, inTrash);
+		const bool isInTrash = File::Move(original, inTrash);
+		ReportKept(original, isInTrash ? inTrash : original);
 		return false;
 	}
 }
@@ -167,10 +188,11 @@ namespace Editor
 			return openScene.IsInside(path) ? "The open scene is in it" : std::string();
 		}
 
-		TrashedItem MoveToTrash(const Filepath& path)
+		TrashedItem MoveToTrash(const Filepath& path, bool mayDeletePermanently)
 		{
 			TrashedItem item;
 			item.Original = path;
+			item.MayDeletePermanently = mayDeletePermanently;
 			if (!path.Exists())
 			{
 				return item;
@@ -197,6 +219,11 @@ namespace Editor
 			}
 			item.InTrash = inTrash;
 			WriteOriginal(entry, path);
+			if (mayDeletePermanently)
+			{
+				// For EmptyTrash, which can be in a later session
+				std::ofstream(GetMayDeletePermanentlyFile(entry).GetAbsolutePath());
+			}
 
 			const Filepath thumbnailsFolder(entry.GetRelativePath() + "/" + k_thumbnailsFolder);
 			for (const Filepath& thumbnail : thumbnails)
@@ -249,7 +276,9 @@ namespace Editor
 
 		bool Recycle(const TrashedItem& item, SendToRecycleBin sendToRecycleBin)
 		{
-			if (!item.IsInTrash() || !SendOn(item.InTrash, item.Original, sendToRecycleBin))
+			// Not asked about here, in the middle of something else: EmptyTrash does that when the editor closes
+			const Shell::EUnrecyclable unrecyclable = item.MayDeletePermanently ? Shell::EUnrecyclable::Delete : Shell::EUnrecyclable::Keep;
+			if (!item.IsInTrash() || !SendOn(item.InTrash, item.Original, unrecyclable, sendToRecycleBin))
 			{
 				return false;
 			}
@@ -259,25 +288,26 @@ namespace Editor
 			return true;
 		}
 
-		void EmptyTrash()
+		void EmptyTrash(Shell::EUnrecyclable unagreed)
 		{
-			EmptyTrash(&Shell::MoveToRecycleBin);
+			EmptyTrash(unagreed, &Shell::MoveToRecycleBin);
 		}
 
-		void EmptyTrash(SendToRecycleBin sendToRecycleBin)
+		void EmptyTrash(Shell::EUnrecyclable unagreed, SendToRecycleBin sendToRecycleBin)
 		{
 			const Filepath& trash = GetTrashFolder();
 			for (const Filepath& entry : Folders::ListSubfolders(trash))
 			{
 				const Filepath itemFolder(entry.GetRelativePath() + "/" + k_itemFolder);
 				const Filepath original = ReadOriginal(entry);
+				const Shell::EUnrecyclable unrecyclable = GetMayDeletePermanentlyFile(entry).Exists() ? Shell::EUnrecyclable::Delete : unagreed;
 				bool isRecycled = true;
 
 				std::error_code error;
 				for (const std::filesystem::directory_entry& item : std::filesystem::directory_iterator(itemFolder.GetAbsolutePath(), error))
 				{
 					const Filepath itemPath(itemFolder.GetRelativePath() + "/" + item.path().filename().string());
-					isRecycled = SendOn(itemPath, original, sendToRecycleBin) && isRecycled;
+					isRecycled = SendOn(itemPath, original, unrecyclable, sendToRecycleBin) && isRecycled;
 				}
 
 				// Left for next time if something in it couldn't go, e.g. it's open in another program

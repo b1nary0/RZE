@@ -5,6 +5,8 @@
 #include <Services/UndoHistory.h>
 #include <UI/Framework/EditorContext.h>
 
+#include <Utils/Platform/Folders.h>
+
 #include <TestFolder.h>
 
 #include <filesystem>
@@ -37,11 +39,11 @@ namespace
 		{
 			// Closing the editor, with what goes to the Recycle Bin removed instead. Tests resolve paths beside
 			// UnitTests.exe, so this is the tests' own trash, not the editor's.
-			AssetFiles::EmptyTrash(&Discard);
+			AssetFiles::EmptyTrash(Shell::EUnrecyclable::Keep, &Discard);
 			RemoveEmptyFolders(AssetFiles::GetTrashFolder());
 		}
 
-		static bool Discard(const Filepath& path)
+		static bool Discard(const Filepath& path, Shell::EUnrecyclable)
 		{
 			std::error_code error;
 			std::filesystem::remove_all(path.GetAbsolutePath(), error);
@@ -128,6 +130,35 @@ TEST_CASE_FIXTURE(AssetFileCommandsFixture, "Deleting a folder can be undone, ev
 	CHECK_FALSE(vehicles.Exists());
 	History.Undo(Context);
 	CHECK(tank.Exists());
+}
+
+TEST_CASE_FIXTURE(AssetFileCommandsFixture, "Redoing a delete keeps the answer that it may be deleted permanently")
+{
+	const auto countAgreed = []()
+		{
+			size_t count = 0;
+			for (const Filepath& entry : Folders::ListSubfolders(AssetFiles::GetTrashFolder()))
+			{
+				count += Filepath(entry.GetRelativePath() + "/MayDeletePermanently").Exists() ? 1 : 0;
+			}
+			return count;
+		};
+	const Filepath tank = Folder.AddFile("Tank.meshasset");
+	const Filepath plane = Folder.AddFile("Plane.meshasset");
+	DeleteAssetCommand removeTank(tank, true);
+	DeleteAssetCommand removePlane(plane);
+	REQUIRE(Run(removePlane));
+	CHECK(countAgreed() == 0);
+	REQUIRE(Run(removeTank));
+	CHECK(countAgreed() == 1);
+
+	History.Undo(Context);
+	CHECK(tank.Exists());
+	CHECK(countAgreed() == 0);
+
+	History.Redo(Context);
+	CHECK_FALSE(tank.Exists());
+	CHECK(countAgreed() == 1);
 }
 
 TEST_CASE_FIXTURE(AssetFileCommandsFixture, "Undoing a delete leaves it in the trash if something else has its name now")

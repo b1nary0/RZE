@@ -27,17 +27,19 @@ namespace Editor
 	};
 
 	// Moves a file or folder into the trash. Undo puts it back, and it goes on to the Recycle Bin once the history
-	// drops the step.
+	// drops the step. mayDeletePermanently is the user's answer when the Recycle Bin can't take it
+	// (AssetFiles::MoveToTrash), and holds for a redo too.
 	class DeleteAssetCommand : public EditorCommand
 	{
 	public:
-		explicit DeleteAssetCommand(const Filepath& path);
+		explicit DeleteAssetCommand(const Filepath& path, bool mayDeletePermanently = false);
 
 		bool Execute(EditorContext& context) override;
 		const char* GetName() const override { return "Delete Asset"; }
 
 	private:
 		Filepath m_path;
+		bool m_mayDeletePermanently;
 	};
 
 	// Makes a folder, which mustn't exist yet (e.g. a name from FileNames::MakeUnique). Undo removes it if it's still

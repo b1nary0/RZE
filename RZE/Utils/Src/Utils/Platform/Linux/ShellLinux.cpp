@@ -294,7 +294,12 @@ namespace Shell
 		return "Trash";
 	}
 
-	bool MoveToRecycleBin(const Filepath& path)
+	ERecycleCheck CheckRecycleBin(const Filepath&)
+	{
+		return ERecycleCheck::Fits;
+	}
+
+	bool MoveToRecycleBin(const Filepath& path, EUnrecyclable)
 	{
 		std::filesystem::path given = std::filesystem::path(path.GetAbsolutePath()).lexically_normal();
 		if (!given.has_filename())
