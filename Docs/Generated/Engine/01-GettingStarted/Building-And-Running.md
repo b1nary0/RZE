@@ -108,6 +108,12 @@ CI runs exactly this sequence on both platforms, then a smoke test of the Editor
 pick test cases, `-s` to show passing checks). Only the "Real device" suite (below) needs a display. Without one, those
 tests skip themselves with a message, and with `RZE_TEST_DEVICE=required` (for CI) they fail instead.
 
+Each test case prints `start: <name>` as it starts, so the last such line names the test that's running, or the one that
+hung. Otherwise it prints only failures, engine log lines and the summary. A doctest listener prints it
+(`TestStartListener.cpp`), beside whichever reporter is active. It writes to stdout even with `--out`, so on CI the names
+are in the Jenkins console log and `unittests.xml` holds only the report. `-q` turns it off. `rz-workflow test` prints
+the names too, and `-v` adds each test's duration.
+
 - **Project:** `UnitTests/` (`UnitTests.sharpmake.cs`). It links `EditorLib`, the Editor's code as a static library,
   and through it `Engine`, so tests can cover either. Generate again after adding a test file.
 - **Layout:** `UnitTests/Src/Editor/`, `Src/Engine/`, `Src/Rendering/` and `Src/Utils/` mirror the code under test. A `Linux` or `Windows` folder in them is built only on that platform, as in the code (e.g. `Src/Utils/Linux/ShellLinuxTests.cpp`). Shared helpers:

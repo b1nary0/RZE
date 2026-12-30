@@ -4,8 +4,9 @@
 From the worktree root, after the build (verify.md, stage 1):
     rz-workflow test --runs 1 [-v] [--config development] [TEST ...]
 
-Each run starts RZE/_build/<config>/UnitTests (UnitTests.exe on Windows) with --duration=true, which
-prints one "<seconds> s: <name>" line as each test case finishes; those lines are counted. The
+Each run starts RZE/_build/<config>/UnitTests (UnitTests.exe on Windows). It prints "start: <name>" as each
+test case starts (TestStartListener.cpp), and so does this, so the last one names the test that's running.
+--duration=true adds a "<seconds> s: <name>" line as each one finishes; those lines are counted. The
 total comes from UnitTests --count. TESTs select test cases by name, as doctest's -tc does
 (wildcards allowed, e.g. "*Undo*"), but a comma is part of the name. A TEST that matches nothing is an
 error: doctest would run nothing and pass. Progress (test cases finished out of the total, across all
@@ -26,6 +27,7 @@ from pathlib import Path
 
 from test_progress import Progress, exit_code  # the plugin's: `rz-workflow test` puts it on PYTHONPATH
 
+STARTED = re.compile(r"^start: (.*)")  # TestStartListener.cpp: one line per test case, as it starts
 FINISHED = re.compile(r"^\d+(\.\d+)? s: ")  # --duration=true: one line per finished test case
 # doctest's per-case header lines; the location is "file:9:", or "file(9):" when built with MSVC
 HEADER = re.compile(r"^(=+|\S+(:\d+|\(\d+\)):|TEST CASE:.*|\s*)$")
@@ -56,6 +58,10 @@ def count(exe, names):
     return int(match.group(1))
 
 
+def has_more_than_header(block):
+    return any(not HEADER.match(line.rstrip("\n")) for line in block)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--runs", type=int, default=1, help="how many times to run the tests")
@@ -84,9 +90,18 @@ def main():
             crash = None
             for line in proc.stdout:
                 crash = crash or CRASHED.search(line)
-                if FINISHED.match(line):
+                started = STARTED.match(line)
+                if started:
+                    progress.start_test(started.group(1).strip())
+                    # What came since the last test case finished belongs before this one's name
+                    if has_more_than_header(block):
+                        sys.stdout.writelines(block)
+                    block = []
+                    sys.stdout.write(line)
+                    sys.stdout.flush()
+                elif FINISHED.match(line):
                     progress.step(name=FINISHED.sub("", line).strip())
-                    if args.verbose or any(not HEADER.match(l.rstrip("\n")) for l in block):
+                    if has_more_than_header(block):
                         sys.stdout.writelines(block)
                     if args.verbose:
                         sys.stdout.write(line)

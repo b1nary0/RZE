@@ -20,9 +20,9 @@ The runner, which runs UnitTests N times and shows the count on a lane's tab:
 rz-workflow test --runs 1
 ```
 
-Exit code 0 means every run passed. Name test cases to run only those (`rz-workflow test "*Undo*"`, as doctest's `-tc`); `-v` also prints each test case's duration. N is 1 for a full check, for a small issue, and for the rerun after rebasing, before landing.
+Exit code 0 means every run passed. Each test case's name is printed as it starts. Name test cases to run only those (`rz-workflow test "*Undo*"`, as doctest's `-tc`); `-v` also prints each test case's duration. N is 1 for a full check, for a small issue, and for the rerun after rebasing, before landing.
 
-A run that hangs or uses too much memory ends by itself (`limits` in `config.json`), and its last line says after which test case: exit code 124 when none finished for 5 minutes, 137 over 6 GB, 3 for a crash.
+A run that hangs or uses too much memory ends by itself (`limits` in `config.json`), and its last line names the test case: exit code 124 when none finished for 5 minutes, 137 over 6 GB, 3 for a crash.
 
 ## 3. Compare with base
 
