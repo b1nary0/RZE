@@ -1,5 +1,5 @@
 {
-  "workflowVersion": "0.8.0",
+  "workflowVersion": "0.12.0",
   "linear": {
     "workspace": "rze",
     "team": "RZE",

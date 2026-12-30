@@ -9,8 +9,8 @@ prints one "<seconds> s: <name>" line as each test case finishes; those lines ar
 total comes from UnitTests --count. TESTs select test cases by name, as doctest's -tc does
 (wildcards allowed, e.g. "*Undo*"), but a comma is part of the name. A TEST that matches nothing is an
 error: doctest would run nothing and pass. Progress (test cases finished out of the total, across all
-runs, and the run it's on) goes through test_progress.py, beside this file, which the lane watch
-shows on the lane's tab; outside a lane it just runs the tests. --duration=true makes doctest print a
+runs, and the run it's on) goes through the rz plugin's test_progress.py, which the lane watch
+shows on the lane's tab; outside a lane it just runs the tests. Only `rz-workflow test` can start this. --duration=true makes doctest print a
 header block (separator, file:line, "TEST CASE:") before every test case; without -v, a block is
 printed only when it holds more than that (a failure, or the engine's own log lines), and the
 duration lines are left out. Exit code 0 only if every run passed; a crash ends the runs at once.
@@ -24,8 +24,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-from test_progress import Progress, exit_code  # noqa: E402
+from test_progress import Progress, exit_code  # the plugin's: `rz-workflow test` puts it on PYTHONPATH
 
 FINISHED = re.compile(r"^\d+(\.\d+)? s: ")  # --duration=true: one line per finished test case
 # doctest's per-case header lines; the location is "file:9:", or "file(9):" when built with MSVC
