@@ -101,6 +101,11 @@ in the Editor knows the difference.
   therefore sees the click's result.
 - **Real input is dropped.** An SDL event filter lets mouse, key and text events through only while the harness is
   pushing, so a hand on the mouse can't disturb a run. `realinput on` turns that off.
+- **The mouse stays where the harness put it.** `imgui_impl_sdl3` doesn't only take the mouse from events: when the app
+  is focused and the real mouse is over none of its windows, it reads the real one's position each frame (Windows and
+  X11). So while real input is blocked, an ImGui context hook (`NewFramePre`, which runs after the backend's part of the
+  frame) gives ImGui the harness's last position again (`HarnessInput::KeepMousePosition`). Without it a click still
+  landed, but a hover was lost.
 - **Turning real input back on resyncs the mouse.** While blocked, the real mouse's moves are dropped, so the UI still
   has the mouse where the harness last put it, and a real click before any real move would land there. When
   `realinput on` arrives and the real cursor is over the window (`SDL_GetMouseFocus`), `SetRealInputBlocked` pushes a
@@ -151,11 +156,6 @@ The Editor and the Game behave the same whether the harness is built or not.
 
 ### Known limits
 
-- **ImGui can follow the real mouse** while the harness's window is focused and the pointer is over no window of the
-  app, on Windows and X11: `imgui_impl_sdl3` reads the global mouse there
-  ([known issue 39](../10-KnownIssues/Architectural-Notes-And-TODOs.md#39-imgui-can-follow-the-real-mouse-in-a-focused-harness-window)).
-  Windows' check (B6) didn't see it: with the real pointer over the taskbar, a harness click still landed where the
-  harness put it.
 - **A session that ends with unsaved changes stops at the prompt.** `quit` asks first, as the close button does, and
   the prompt is answered with a `click` on Don't Save, as a person would. A session left at the prompt with nothing to
   answer it (its driver gone) has to be stopped by hand.
@@ -306,12 +306,15 @@ Each call is a process of its own, and does one action.
   line. Each session's pipe has a new name, kept with the helper's process ID in `harness-session.json`. `launch` waits
   for `ready` and for `info` to say the window is maximized. The helper starts the harness with the console's input
   encoding set to UTF-8 without a byte order mark, and kills it if the helper itself ends.
-- **More of the app's command line:** `launch -AppArgs '-gfxvalidation'` adds one string after `-scene`, in both modes,
-  as `driver.py launch -- ...` does. The helper is started with `powershell -File`, which could take a value starting
-  with `-` for a parameter of its own, so `launch -Harness` hands it the string base64-encoded (`-EncodedAppArgs`).
-- **The same commands in both:** `click`, `dblclick`, `drag`, `scroll`, `key`, `shot`, `info`, `alive`, `close` and
-  `quit`; harness mode adds `state`, `object` and `realinput`. `click`, `dblclick` and `drag` take `-Mods ctrl,shift`
-  in harness mode only (a `string[]`, sent as the harness's `mods` array); in OS mode `-Mods` stops with an error,
+- **More of the app's command line:** `launch -AppArgs '-gfxvalidation'` adds one string after any `-scene`, in both
+  modes, as `driver.py launch -- ...` does. The helper is started with `powershell -File`, which could take a value
+  starting with `-` for a parameter of its own, so `launch -Harness` hands it the string base64-encoded
+  (`-EncodedAppArgs`).
+- **No scene:** without `-Scene` the app gets no `-scene`, as with `driver.py`, and the Editor opens its own start
+  scene. In OS mode `launch` then waits for any scene's name in the window title.
+- **The same commands in both:** `click`, `dblclick`, `move`, `drag`, `scroll`, `key`, `shot`, `info`, `alive`,
+  `close` and `quit`; harness mode adds `state`, `object` and `realinput`. `click`, `dblclick` and `drag` take
+  `-Mods ctrl,shift` in harness mode only (a `string[]`, sent as the harness's `mods` array); in OS mode `-Mods` stops with an error,
   as user32 input holds no keys around a click. A click that makes the app exit (Don't Save) reports
   `the app exited`.
 - **`close` in harness mode** sends `quit` and waits. With unsaved changes it stops at the prompt and leaves the session

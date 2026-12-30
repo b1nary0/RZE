@@ -4,10 +4,12 @@ One action per invocation; state lives in the running Editor.exe process.
 
   driver.ps1 launch [-Scene DrawLineTest.scene] [-Config development] [-SettleSeconds 5] [-KeepImguiIni]
                     [-AppArgs '-gfxvalidation']
+                                               # without -Scene, the Editor opens its own start scene;
                                                # backs up RZE\Config\imgui.ini, which close and quit put back;
-                                               # -AppArgs is more of the app's command line, after -scene
+                                               # -AppArgs is more of the app's command line, after any -scene
   driver.ps1 shot   [-Out <path.png>]          # client-area screenshot; default $env:TEMP\rze-shots\<timestamp>.png
   driver.ps1 click  -X <int> -Y <int>          # client-area pixel coords (same space as screenshots)
+  driver.ps1 move   -X <int> -Y <int>          # moves the pointer there without clicking (a hover)
   driver.ps1 drag   -X <int> -Y <int> -X2 <int> -Y2 <int>
                     # click, dblclick and drag take -Mods ctrl,shift,alt (held around the buttons; harness only)
   driver.ps1 key    -Keys '<SendKeys string>'  # e.g. '^a45{ENTER}' to replace an ImGui float field
@@ -31,9 +33,10 @@ Editor runs, and no harness session is launched beside it from another worktree.
 #>
 param(
 	[Parameter(Mandatory, Position = 0)]
-	[ValidateSet('launch', 'shot', 'click', 'dblclick', 'drag', 'scroll', 'key', 'info', 'alive', 'close', 'quit', 'state', 'object', 'realinput', 'helper')]
+	[ValidateSet('launch', 'shot', 'click', 'dblclick', 'move', 'drag', 'scroll', 'key', 'info', 'alive', 'close', 'quit', 'state', 'object', 'realinput', 'helper')]
 	[string] $Action,
-	[string] $Scene = 'DrawLineTest.scene',
+	# launch: a scene in RZE\Assets\Scenes. Without it the app gets no -scene, and the Editor opens its own start scene.
+	[string] $Scene,
 	[ValidateSet('debug', 'development', 'retail')] [string] $Config = 'development',
 	[int] $SettleSeconds = 5,
 	# launch: how long to wait for the window. close: how long to wait for the process to exit (30 unless given).
@@ -46,7 +49,7 @@ param(
 	[switch] $KeepImguiIni,
 	# launch: run EditorHarness.exe, and drive it through its stdin
 	[switch] $Harness,
-	# launch: more arguments for the app, as one string after its -scene, e.g. '-gfxvalidation' or '-gfxvalidation 0'
+	# launch: more arguments for the app, as one string after any -scene, e.g. '-gfxvalidation' or '-gfxvalidation 0'
 	[string] $AppArgs,
 	# helper only: -AppArgs, base64-encoded by launch -Harness
 	[string] $EncodedAppArgs,
@@ -65,8 +68,8 @@ $buildDir = Join-Path $repoRoot "RZE\_build\$Config"
 # The helper is started with powershell -File, which gets its arguments with the quotes already stripped and can take
 # one starting with - (as '-gfxvalidation' does) for a parameter name, so launch -Harness hands it -AppArgs encoded
 if ($EncodedAppArgs) { $AppArgs = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($EncodedAppArgs)) }
-# The app's command line, for both launches
-$appCommandLine = "-scene $Scene$(if ($AppArgs) { " $AppArgs" })"
+# The app's command line, for both launches. Empty when there's neither.
+$appCommandLine = @($(if ($Scene) { "-scene $Scene" }), $AppArgs).Where({ $_ }) -join ' '
 $appArgsNote = if ($AppArgs) { " args='$AppArgs'" } else { '' }
 
 # What a session leaves for the next call, which is a process of its own. In the worktree, so each has its own, and
@@ -517,8 +520,9 @@ if ($Action -eq 'launch' -and $Harness) {
 
 	$harnessPipeName = "rze-driver-$([guid]::NewGuid().ToString('N'))"
 	$helperArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"", 'helper', '-Config', $Config,
-		'-Scene', $Scene, '-PipeName', $harnessPipeName)
-	# Only when there are some: Start-Process refuses an empty argument
+		'-PipeName', $harnessPipeName)
+	# Each only when it's given: Start-Process refuses an empty argument
+	if ($Scene) { $helperArgs += '-Scene', $Scene }
 	if ($AppArgs) { $helperArgs += '-EncodedAppArgs', [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($AppArgs)) }
 	$helper = Start-Process powershell.exe -WindowStyle Hidden -PassThru -ArgumentList $helperArgs
 	# Before the helper answers, so close and quit can reach the session if this call is interrupted
@@ -563,6 +567,7 @@ if ($session) {
 	switch ($Action) {
 		'click' { $reply = Invoke-Harness (With-Mods @{ cmd = 'click'; x = $X; y = $Y }); "clicked $X,$Y$modsNote (harness$(Get-ExitNote $reply))" }
 		'dblclick' { $reply = Invoke-Harness (With-Mods @{ cmd = 'dblclick'; x = $X; y = $Y }); "double-clicked $X,$Y$modsNote (harness$(Get-ExitNote $reply))" }
+		'move' { $reply = Invoke-Harness @{ cmd = 'move'; x = $X; y = $Y }; "moved to $X,$Y (harness$(Get-ExitNote $reply))" }
 		'drag' { $reply = Invoke-Harness (With-Mods @{ cmd = 'drag'; x = $X; y = $Y; x2 = $X2; y2 = $Y2 }); "dragged $X,$Y -> $X2,$Y2$modsNote (harness$(Get-ExitNote $reply))" }
 		'scroll' { $reply = Invoke-Harness @{ cmd = 'scroll'; x = $X; y = $Y; notches = $Notches }; "scrolled $Notches at $X,$Y (harness$(Get-ExitNote $reply))" }
 		'key' { $reply = Invoke-Harness @{ cmd = 'key'; keys = $Keys }; "sent $Keys (harness$(Get-ExitNote $reply))" }
@@ -621,16 +626,20 @@ switch ($Action) {
 		# With -KeepImguiIni nothing's backed up, but a backup a dead session left is still put back first
 		$restoredLeftover = if ($KeepImguiIni) { Restore-ImguiIni } else { Backup-ImguiIni }
 		# Assets resolve against the source tree from the exe's path, not the working directory; the build dir is just a tidy cwd
-		$p = Start-Process -FilePath $exe -ArgumentList $appCommandLine -WorkingDirectory $buildDir -PassThru
+		# Start-Process refuses an empty argument list, so there's one only when there are arguments
+		$appArguments = if ($appCommandLine) { @{ ArgumentList = $appCommandLine } } else { @{} }
+		$p = Start-Process -FilePath $exe -WorkingDirectory $buildDir -PassThru @appArguments
 		Save-DesktopSession $p
+		# With no scene given, any scene's name will do: the title has none until the Editor has loaded one
+		$titleEnd = if ($Scene) { $Scene } else { '.scene' }
 		$deadline = (Get-Date).AddSeconds($TimeoutSeconds)
 		while ((Get-Date) -lt $deadline) {
 			Start-Sleep -Milliseconds 500
 			$p.Refresh()
 			if ($p.HasExited) { throw "Editor.exe exited during startup (code $($p.ExitCode))$(Get-RestoreNote)" }
-			if ($p.MainWindowTitle -like "*$Scene") { break }
+			if ($p.MainWindowTitle -like "*$titleEnd") { break }
 		}
-		if ($p.MainWindowTitle -notlike "*$Scene") { throw "Timed out waiting for window title to show $Scene (title: '$($p.MainWindowTitle)')" }
+		if ($p.MainWindowTitle -notlike "*$titleEnd") { throw "Timed out waiting for window title to show $(if ($Scene) { $Scene } else { 'a scene' }) (title: '$($p.MainWindowTitle)')" }
 		# Title is set when the load starts; meshes/textures stream in over the following frames
 		Start-Sleep -Seconds $SettleSeconds
 		$w = Get-Window
@@ -677,6 +686,11 @@ switch ($Action) {
 			[RzeWin]::mouse_event(0x4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 60
 		}
 		"double-clicked $X,$Y"
+	}
+	'move' {
+		$w = Get-Window
+		Focus $w; MoveTo $w $X $Y
+		"moved to $X,$Y"
 	}
 	'drag' {
 		$w = Get-Window

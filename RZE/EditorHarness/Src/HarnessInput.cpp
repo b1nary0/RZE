@@ -1,5 +1,8 @@
 #include <HarnessInput.h>
 
+#include <imgui/imgui.h>
+#include <imgui/imgui_internal.h> // AddContextHook
+
 #include <SDL3/SDL.h>
 
 namespace EditorHarness
@@ -35,6 +38,16 @@ namespace EditorHarness
 		m_windowID = SDL_GetWindowID(window);
 		// Called for every event as it's queued, real ones as the OS's are pumped and the harness's inside Push
 		SDL_SetEventFilter(&HarnessInput::Filter, this);
+
+		// Runs in ImGui::NewFrame, after imgui_impl_sdl3 has queued the real mouse's position. Goes with ImGui's context.
+		ImGuiContextHook hook;
+		hook.Type = ImGuiContextHookType_NewFramePre;
+		hook.UserData = this;
+		hook.Callback = [](ImGuiContext*, ImGuiContextHook* self)
+			{
+				static_cast<const HarnessInput*>(self->UserData)->KeepMousePosition();
+			};
+		ImGui::AddContextHook(ImGui::GetCurrentContext(), &hook);
 	}
 
 	void HarnessInput::Tick()
@@ -94,6 +107,14 @@ namespace EditorHarness
 		}
 	}
 
+	void HarnessInput::KeepMousePosition() const
+	{
+		if (m_isRealInputBlocked && m_hasMovedMouse)
+		{
+			ImGui::GetIO().AddMousePosEvent(m_mouseX, m_mouseY);
+		}
+	}
+
 	HarnessInput::Step HarnessInput::Move(float x, float y)
 	{
 		return [this, x, y]()
@@ -108,6 +129,7 @@ namespace EditorHarness
 				event.motion.yrel = y - m_mouseY;
 				m_mouseX = x;
 				m_mouseY = y;
+				m_hasMovedMouse = true;
 				Push(event);
 			};
 	}

@@ -41,8 +41,8 @@ Things to know:
 - Memory and timing figures only compare on the same machine. Measure a "before" on the one you're on (e.g. a temporary
   revert).
 - Measure coordinates from a `shot`: they depend on the monitor.
-- `driver.ps1` has no `move` command (`driver.py` has one). To hover the scene view without clicking, use
-  `scroll -X <x> -Y <y> -Notches 0`. The Editor only takes keys (W/E/R, Esc) while the pointer is over the scene view.
+- The Editor only takes keys (W/E/R, Esc) while the pointer is over the scene view: `move -X <x> -Y <y>` puts it there
+  without clicking.
 
 ## Every run
 

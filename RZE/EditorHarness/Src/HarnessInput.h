@@ -60,6 +60,10 @@ namespace EditorHarness
 
 		static bool SDLCALL Filter(void* self, SDL_Event* event);
 		void Push(SDL_Event& event);
+		// Before each ImGui frame: while real input is blocked, ImGui's mouse is where the harness last put it.
+		// imgui_impl_sdl3 reads the real one itself, not through events, when the app is focused and the real mouse is
+		// over none of its windows.
+		void KeepMousePosition() const;
 		// A key event, carrying the modifiers held
 		void PushKey(SDL_Keycode key, bool isDown);
 		// Each modifier pressed in order, or let go in reverse order, updating the modifiers held
@@ -75,6 +79,7 @@ namespace EditorHarness
 		SDL_MouseButtonFlags m_buttonsDown = 0;
 		float m_mouseX = 0.0f;
 		float m_mouseY = 0.0f;
+		bool m_hasMovedMouse = false;
 		SDL_Keymod m_modifiers = SDL_KMOD_NONE;
 		std::deque<Action> m_actions;
 		U64 m_tick = 0;

@@ -247,9 +247,11 @@ RenderDoc turns capturing off for the whole process ("captures disabled") once a
 
 The harness's `shot` encodes the 2560×1398 PNG on the main thread (`stbi_write_png`), so that frame takes about a second. Fine for checks; it could upset something timing-sensitive, such as a double-click spread across it. Encoding on a worker would fix it.
 
-## 39. ImGui can follow the real mouse in a focused harness window
+## 39. ImGui could follow the real mouse in a focused harness window (fixed)
 
-`imgui_impl_sdl3` gives ImGui the real global mouse position when the app is focused and the real pointer is over no SDL window, on drivers that support global mouse state (Windows and X11, never Wayland). EditorHarness's mouse input doesn't move the real pointer, so in that case ImGui could see the real pointer instead. Keep the harness's window unfocused, or the real mouse over it. Windows' check (`.claude/WindowsChecks.md`, B6) didn't see it: with the harness's window focused and the real pointer over the taskbar, a harness click still landed where the harness put it.
+`imgui_impl_sdl3` gives ImGui the real global mouse position when the app is focused and the real pointer is over no SDL window, on drivers that support global mouse state (Windows and X11, never Wayland). EditorHarness's mouse input doesn't move the real pointer, so there ImGui saw the real pointer instead: with it on a second monitor, a harness `move` or `scroll` hovered nothing, and the Scene View took no keys. Clicks still landed where the harness put them.
+
+**Fixed (12-29).** While real input is blocked, `HarnessInput` gives ImGui its own position again before each frame, after the backend's. Verified on Windows; not tried on X11. See [EditorHarness-And-Drivers.md](../07-Editor/EditorHarness-And-Drivers.md).
 
 ## 40. A file restored from the Recycle Bin landed in the Editor's trash folder (fixed)
 
