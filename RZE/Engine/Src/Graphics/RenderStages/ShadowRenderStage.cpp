@@ -221,16 +221,6 @@ void ShadowRenderStage::UpdateShadowMaps(RenderContext& context, ShadowMapState&
 		cache.RenderedRevision = scene.GetRevision();
 	};
 
-	bool hasBegun = false;
-	const auto beginOnce = [this, &hasBegun]()
-	{
-		if (!hasBegun)
-		{
-			BeginShadowPass();
-			hasBegun = true;
-		}
-	};
-
 	// The same lights, in the same order, as UploadLights gives the shaders
 	ShadowAssigner shadowAssigner;
 	U32 lightCount = 0;
@@ -277,7 +267,6 @@ void ShadowRenderStage::UpdateShadowMaps(RenderContext& context, ShadowMapState&
 
 			if (needsFit)
 			{
-				beginOnce();
 				FitDirectionalShadow(scene, light.GetDirection(), fit);
 				state.ShadowData.HasShadows = fit.IsFitted ? 1.0f : 0.0f;
 				state.ShadowData.LightViewProjection = fit.ViewProjection;
@@ -285,7 +274,6 @@ void ShadowRenderStage::UpdateShadowMaps(RenderContext& context, ShadowMapState&
 			}
 			if (fit.IsFitted && (needsFit || hasStaticChanged || hasMovableChanged))
 			{
-				beginOnce();
 				RenderDirectionalShadow(context, needsFit || hasStaticChanged, state);
 			}
 			markRendered(cache, light);
@@ -319,7 +307,6 @@ void ShadowRenderStage::UpdateShadowMaps(RenderContext& context, ShadowMapState&
 			}
 			if ((staticFaces | movableFaces) != 0)
 			{
-				beginOnce();
 				RenderPointShadow(context, light, static_cast<U32>(shadowIndex), staticFaces, movableFaces, state, state.ShadowData.PointShadows[shadowIndex]);
 			}
 			// Up to date either way, so the next check only looks at changes after this
@@ -329,16 +316,14 @@ void ShadowRenderStage::UpdateShadowMaps(RenderContext& context, ShadowMapState&
 		}
 	}
 
-	if (hasBegun)
-	{
-		Rendering::Renderer::UploadDataToBuffer<GraphicsLayouts::ShadowBufferLayout>(state.ShadowBuffer, &state.ShadowData);
-		Rendering::Renderer::End();
-	}
+	// After the maps, which fill in their parts as they render, and even if none did: when the last Static caster goes,
+	// only HasShadows changes
+	Rendering::Renderer::UploadDataToBuffer<GraphicsLayouts::ShadowBufferLayout>(state.ShadowBuffer, &state.ShadowData);
 }
 
-void ShadowRenderStage::BeginShadowPass()
+void ShadowRenderStage::BeginShadowPass(const char* name)
 {
-	Rendering::Renderer::Begin("ShadowRenderStage");
+	Rendering::Renderer::Begin(name);
 
 	// The same for every light's views, with each view's view-projection as the camera the casters' vertex shaders read.
 	// DrawCasters' draws set the vertex shaders and the pixel shader, which only cutouts have.
@@ -349,6 +334,8 @@ void ShadowRenderStage::BeginShadowPass()
 
 void ShadowRenderStage::RenderDirectionalShadow(RenderContext& context, bool redrawStatic, const ShadowMapState& state)
 {
+	BeginShadowPass("DirectionalShadow");
+
 	const Matrix4x4& viewProjection = state.Fit.ViewProjection;
 	const float size = static_cast<float>(k_shadowMapSize);
 	Rendering::Renderer::SetViewport({ size, size });
@@ -366,10 +353,14 @@ void ShadowRenderStage::RenderDirectionalShadow(RenderContext& context, bool red
 	Rendering::Renderer::SetDepthTarget(state.ShadowMap);
 	DrawCasters(context, viewProjection, ERenderMobilityFilter::Movable);
 	Rendering::Renderer::ClearRenderTargets();
+
+	Rendering::Renderer::End();
 }
 
 void ShadowRenderStage::RenderPointShadow(RenderContext& context, const LightObject& light, U32 cubeIndex, U32 staticFaces, U32 movableFaces, const ShadowMapState& state, GraphicsLayouts::PointShadowLayout& outShadow)
 {
+	BeginShadowPass("PointShadow");
+
 	const Matrix4x4 projection = Matrix4x4::CreatePerspectiveMatrixZeroToOne(90.0f, 1.0f, k_pointShadowNear, CalculatePointShadowFar(light));
 
 	const float size = static_cast<float>(k_pointShadowSize);
@@ -401,6 +392,8 @@ void ShadowRenderStage::RenderPointShadow(RenderContext& context, const LightObj
 		RZE_COUNT_WORK(context, PointShadowFacesRendered, 1);
 	}
 	Rendering::Renderer::ClearRenderTargets();
+
+	Rendering::Renderer::End();
 
 	// The projection stores DepthAtInfinity + DepthDistanceScale / distance, so two distances pin both down
 	const float depthAtOne = ProjectDepth(projection, 1.0f);

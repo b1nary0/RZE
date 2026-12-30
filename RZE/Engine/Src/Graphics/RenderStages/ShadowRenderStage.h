@@ -100,11 +100,11 @@ private:
 	// Fills and uploads the scene's light buffer, which changes every frame its lights' colours or strengths do
 	void UploadLights(const RenderScene& scene, const ShadowMapState& state);
 
-	// Renders each shadowed light's map that's out of date, then uploads the ShadowBuffer that says how to read them
-	// if any was. Counts what it renders into context.WorkCounts.
+	// Renders each shadowed light's map that's out of date, each in a pass of its own, then uploads the ShadowBuffer
+	// that says how to read them. Counts what it renders into context.WorkCounts.
 	void UpdateShadowMaps(RenderContext& context, ShadowMapState& state);
-	// Sets up the depth-only state every light's views draw with, and starts the pass
-	void BeginShadowPass();
+	// Starts one map's pass, and sets up the depth-only state every light's views draw with
+	void BeginShadowPass(const char* name);
 	// Into the directional map, as state.Fit has it: its Static casters again into the Static map if redrawStatic, then
 	// that copied, with the Movable casters on top
 	void RenderDirectionalShadow(RenderContext& context, bool redrawStatic, const ShadowMapState& state);
