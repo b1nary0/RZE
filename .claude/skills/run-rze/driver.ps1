@@ -34,13 +34,15 @@ launch -Harness also takes -Cpus 0-3,16-19, to run the app on those hardware thr
                                                # how the main and render threads do while the workers are busy
                                                # (threadtest.ps1). It launches and closes sessions of its own.
 
-Every command concerns this worktree's Editor only, and close and quit only one that launch started. Worktrees can each
-have a harness session at once. A session without -Harness has the desktop to itself: it isn't launched while any other
-Editor runs, and no harness session is launched beside it from another worktree.
+  driver.ps1 editors                           # every Editor open on this machine, this worktree's first
+
+Every command but editors concerns this worktree's Editor only, and close and quit only one that launch started. One
+Editor runs at a time on the machine, and lanes wait in line for it, so launch and threadtest only work through
+rz-workflow run and rz-workflow do threadtest.
 #>
 param(
 	[Parameter(Mandatory, Position = 0)]
-	[ValidateSet('launch', 'shot', 'click', 'dblclick', 'move', 'drag', 'scroll', 'key', 'info', 'alive', 'close', 'quit', 'state', 'object', 'realinput', 'jobload', 'threadtest', 'helper')]
+	[ValidateSet('launch', 'shot', 'click', 'dblclick', 'move', 'drag', 'scroll', 'key', 'info', 'alive', 'close', 'quit', 'state', 'object', 'realinput', 'jobload', 'threadtest', 'editors', 'helper')]
 	[string] $Action,
 	# launch: a scene in RZE\Assets\Scenes. Without it the app gets no -scene, and the Editor opens its own start scene.
 	[string] $Scene,
@@ -58,7 +60,7 @@ param(
 	[switch] $Harness,
 	# launch: more arguments for the app, as one string after any -scene, e.g. '-gfxvalidation' or '-gfxvalidation 0'
 	[string] $AppArgs,
-	# helper only: -AppArgs, base64-encoded by launch -Harness
+	# -AppArgs, base64-encoded: from dev.py to launch, and from launch -Harness to the helper
 	[string] $EncodedAppArgs,
 	# launch -Harness: run the app on these hardware threads only, e.g. '0-3,16-19'. The engine still sizes its worker pool
 	# for the whole CPU: -AppArgs '-workers N' sets that.
@@ -116,7 +118,7 @@ $appCommandLine = @($(if ($Scene) { "-scene $Scene" }), $AppArgs).Where({ $_ }) 
 $appArgsNote = "$(if ($AppArgs) { " args='$AppArgs'" })$(if ($Cpus) { " cpus=$($Cpus -join ',')" })"
 
 # What a session leaves for the next call, which is a process of its own. In the worktree, so each has its own, and
-# removing a worktree removes it. dev.py reads the harness session's file here too.
+# removing a worktree removes it.
 $stateDir = Join-Path $repoRoot 'RZE\_build\driver'
 
 # Every Editor run rewrites imgui.ini, which often holds a layout the user means to keep (CLAUDE.md). launch copies it
@@ -428,7 +430,8 @@ function Get-HarnessSession {
 
 function Save-HarnessSession($helper, [int]$harnessPid) {
 	New-Item -ItemType Directory -Force $stateDir | Out-Null
-	@{ HelperPid = $helper.Id; HelperStarted = (Get-StartTicks $helper); HarnessPid = $harnessPid; Config = $Config; PipeName = $harnessPipeName } |
+	$harnessStarted = if ($harnessPid) { Get-StartTicks (Get-Process -Id $harnessPid -ErrorAction SilentlyContinue) } else { 0 }
+	@{ HelperPid = $helper.Id; HelperStarted = (Get-StartTicks $helper); HarnessPid = $harnessPid; HarnessStarted = $harnessStarted; Config = $Config; PipeName = $harnessPipeName } |
 		ConvertTo-Json | Set-Content $harnessStateFile -Encoding UTF8
 }
 
@@ -469,25 +472,62 @@ function Get-NotLaunchedMessage($editor) {
 	"$($editor.Name).exe (pid $($editor.Id)) is open in this worktree, but the driver didn't launch it. Whoever opened it closes it"
 }
 
-# Fails if this launch would meet an Editor it can't share the worktree or the desktop with. It's a check, not a lock:
-# two worktrees that launch within a second or two of each other can both pass.
+# The harness sessions of all this repository's worktrees whose app has exited, but which are still to be closed: the
+# Editor's layout isn't back yet, and close reports how it exited. The helper ends such a session after a minute.
+function Get-ExitedSessions {
+	foreach ($line in @(git -C $repoRoot worktree list --porcelain)) {
+		if ($line -notmatch '^worktree (?<path>.+)$') { continue }
+		$worktree = $Matches.path -replace '/', '\'
+		$file = Join-Path $worktree 'RZE\_build\driver\harness-session.json'
+		if (-not (Test-Path $file)) { continue }
+		$session = Get-Content $file -Raw | ConvertFrom-Json
+		if (-not $session.HarnessStarted -or -not (Get-ProcessStartedAt $session.HelperPid $session.HelperStarted)) { continue }
+		if (Get-ProcessStartedAt $session.HarnessPid $session.HarnessStarted) { continue }
+		[pscustomobject]@{ Name = 'EditorHarness'; Id = $session.HarnessPid; Worktree = $worktree; Started = $session.HarnessStarted }
+	}
+}
+
+# A line for each open Editor. rz-workflow compares the first one with what it was when it opened its Editor (dev.py), so
+# it stays the same for as long as the session does: this worktree's comes first, then the one that's been open longest.
+# It doesn't take one that ends with "opened by hand" for a worktree's own.
+function Get-EditorLines {
+	$desktop = Get-DesktopSession
+	$open = @(Get-Editors | ForEach-Object {
+		[pscustomobject]@{ Name = $_.Name; Id = $_.Id; Worktree = $_.Worktree; Started = (Get-StartTicks $_.Process) }
+	}) + @(Get-ExitedSessions)
+	foreach ($editor in ($open | Sort-Object @{ Expression = { $_.Worktree -ne $repoRoot } }, Started)) {
+		$where = if ($editor.Worktree) { "in $($editor.Worktree)" } else { 'in a folder that can''t be read' }
+		$started = if ($editor.Started) { ([datetime]::new($editor.Started, 'Utc')).ToLocalTime().ToString("', started' HH':'mm':'ss") } else { '' }
+		$byHand = if ($editor.Name -eq 'Editor' -and $editor.Id -ne $desktop.Id) { ', opened by hand' } else { '' }
+		"$($editor.Name) pid $($editor.Id) $where$started$byHand"
+	}
+}
+
+# Fails without the machine's turn, which rz-workflow gives to the command it runs (.claude/workflow/config.json)
+function Assert-Turn([string]$command, [string]$action) {
+	if ($env:RZ_WORKFLOW_TURN -ne 'editor') {
+		throw "One Editor runs at a time, and lanes wait in line for it. Run this instead, as a background command: $command. Its other options: python .claude/workflow/dev.py $action --help"
+	}
+}
+
+# Fails if an Editor is open anywhere. rz-workflow has just checked that too, but a person can have opened one since.
 function Assert-CanLaunch {
 	if (Get-HarnessSession) { throw 'A harness session is running. Run: driver.ps1 close (or quit)' }
 	$own = Wait-EditorGone { Get-OwnEditors }
 	if ($own -and $own.Id -eq (Get-OwnDesktopSession).Id) { throw 'Editor.exe already running. Run: driver.ps1 quit' }
 	if ($own) { throw (Get-NotLaunchedMessage $own) }
 
-	if ($Harness) {
-		# Every Editor raises its window as it starts, so this one would cover the other session's
-		$desktop = Get-DesktopSession
-		if ($desktop) { throw "$($desktop.Worktree) has a session without -Harness (pid $($desktop.Id)), which needs the desktop to itself. Wait for it, and don't end it" }
-		return
-	}
 	$other = Wait-EditorGone { Get-Editors }
 	if ($other) {
 		$where = if ($other.Worktree) { $other.Worktree } else { 'another user or worktree' }
-		throw "$($other.Name).exe (pid $($other.Id)) of $where is running. A session without -Harness needs the desktop to itself. Wait for that one, and don't end it, or launch with -Harness"
+		throw "$($other.Name).exe (pid $($other.Id)) of $where is running, and one Editor runs at a time. Wait for that one, and don't end it"
 	}
+}
+
+if ($Action -eq 'editors') {
+	$lines = @(Get-EditorLines)
+	if ($lines) { $lines } else { 'none' }
+	exit 0
 }
 
 # One request to the helper; the answer's text
@@ -599,12 +639,16 @@ if ($Action -eq 'helper') {
 }
 
 if ($Action -eq 'threadtest') {
+	Assert-Turn 'rz-workflow do threadtest [--threads 4,8,16] [--runs 2]' 'threadtest'
 	. (Join-Path $PSScriptRoot 'threadtest.ps1')
 	Invoke-ThreadTest
 	exit 0
 }
 
-if ($Action -eq 'launch') { Assert-CanLaunch }
+if ($Action -eq 'launch') {
+	Assert-Turn 'rz-workflow run [--scene X.scene] [--desktop] [-- <the app''s arguments>]' 'run'
+	Assert-CanLaunch
+}
 
 if ($Action -eq 'launch' -and $Harness) {
 	$exe = Join-Path $buildDir 'EditorHarness.exe'

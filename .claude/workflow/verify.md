@@ -26,19 +26,15 @@ A run that hangs or uses too much memory ends by itself (`limits` in `config.jso
 
 ## 3. Compare with base
 
-The editor check, which leaves the real cursor and focus alone (off-screen on Linux):
+The editor check, which leaves the real cursor alone (off-screen on Linux). Run it as a background command:
 
 ```
 rz-workflow run --scene <scene>
 ```
 
-Then drive it with the `run-rze` skill.
+**One Editor at a time, first come, first served.** The command waits in line, says who has the Editor and your place, and opens yours when it's your turn. An Editor the user opened counts too (on Windows). Never close one you didn't open. If one has been open very long, tell the user who has it.
 
-**On Linux, one lane at a time:** the driver keeps one session and one imgui.ini backup for the whole machine. If another lane has the Editor open, `rz-workflow run` refuses and names it: wait. Never `quit` or `close` a session you didn't start, even when the driver's error suggests it.
-
-**On Windows, lanes work side by side:** each worktree has its own harness session and imgui.ini backup. If another lane's launch is under way, `rz-workflow run` says it's busy: try again when that has finished. A session without `-Harness` still needs the desktop to itself, so the driver refuses one while another Editor runs, and refuses a harness launch while another worktree has one: wait.
-
-Take screenshots of the change (read each one), then close it: `rz-workflow stop` on Linux, `driver.ps1 close` on Windows. (With two lanes open, `rz-workflow stop` only knows the last one opened, until RZE-419.) The driver backs up and restores imgui.ini. No side-by-side with the base is required; take one only when the user asks or the change is a visual comparison.
+Then drive it with the `run-rze` skill ("Opening the Editor: one at a time"). Take screenshots of the change (read each one), then close it right away, before you ask the user anything: `rz-workflow stop`. The driver backs up and restores imgui.ini. No side-by-side with the base is required; take one only when the user asks or the change is a visual comparison.
 
 Small issue: only when the change is visible in the editor.
 

@@ -1,5 +1,5 @@
 {
-  "workflowVersion": "0.12.0",
+  "workflowVersion": "0.13.0",
   "linear": {
     "workspace": "rze",
     "team": "RZE",
@@ -18,10 +18,15 @@
     },
     "run": {
       "command": [".claude/workflow/dev.py", "run"],
-      "exclusive": true,
+      "exclusive": {"turn": "editor", "wait": true},
       "running": [".claude/workflow/dev.py", "running"],
       "stop": [".claude/workflow/dev.py", "close"],
       "skill": "run-rze"
+    },
+    "threadtest": {
+      "command": [".claude/workflow/dev.py", "threadtest"],
+      "exclusive": {"turn": "editor", "wait": true},
+      "running": [".claude/workflow/dev.py", "running"]
     },
     "generate": [".claude/workflow/dev.py", "generate"]
   },

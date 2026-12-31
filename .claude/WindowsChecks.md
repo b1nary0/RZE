@@ -56,7 +56,7 @@ Things to know:
   DX11 device; without a display it skips, passing. The counts in the check issues are Linux's from when each was
   written.
 - **A3. Burn.** `RZE\_build\debug\SourceAssetBurner.exe`: exit code 0, no `[Error]` line.
-- **Smoke.** `driver.ps1 launch -Harness -Config debug -Scene Sponza.scene -SettleSeconds 20 -AppArgs
-  '-gfxliveobjects'`, `shot`, `close`: the scene renders, `closed code=0`, the log has no `[Error]` line and ends
+- **Smoke.** `rz-workflow run --config debug --scene Sponza.scene --settle 20 -- -gfxliveobjects` in the background,
+  `driver.ps1 shot`, `rz-workflow stop`: the scene renders, `closed code=0`, the log has no `[Error]` line and ends
   "encountered 0 live resources". Shaders compile at start-up, so this is where an fxc failure shows. **A8.4:** the log
   also says "No D3D11 objects outlived shutdown besides the device."

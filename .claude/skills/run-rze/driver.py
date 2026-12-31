@@ -18,6 +18,7 @@ import datetime
 import fcntl
 import json
 import os
+import select
 import shutil
 import signal
 import socket
@@ -514,6 +515,7 @@ class Helper:
             if options.get("nested"):
                 shutil.copyfile(NESTED_IMGUI_INI, IMGUI_INI)
         self.lock = threading.Lock()
+        self.app = options["app"]
         self.exit_code = None
         self.window_id = None
         # As the layout backup is: a dead session's nested KWin goes whatever this session is
@@ -774,9 +776,8 @@ class Helper:
         return str(self.restored_leftover_ini)
 
     def cmd_alive(self):
-        if self.exit_code is None:
-            return "running pid=%d" % self.process.pid
-        return "exited code=%d" % self.exit_code
+        state = "running pid=%d" % self.process.pid if self.exit_code is None else "exited code=%d" % self.exit_code
+        return "%s app=%s in %s" % (state, self.app, REPO)
 
     def cmd_close(self, timeout):
         if self.exit_code is None:
@@ -1057,7 +1058,12 @@ def read_message(connection):
     return data.decode()
 
 
-def send(command, **arguments):
+HELPER_END_TIMEOUT_S = 30
+
+
+def send(command, until_helper_ends=False, **arguments):
+    """until_helper_ends: for a command that ends the session. The helper ends a nested KWin after it has answered, and the
+    next launch would run into that one."""
     if not os.path.exists(SOCKET_PATH):
         raise DriverError("Nothing launched. Run: driver.py launch")
     connection = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -1066,15 +1072,27 @@ def send(command, **arguments):
     except (ConnectionRefusedError, FileNotFoundError):
         os.unlink(SOCKET_PATH)
         raise DriverError("The last session's helper is gone. Run: driver.py launch")
-    with connection:
-        try:
-            connection.sendall(json.dumps(dict(arguments, command=command)).encode() + b"\n")
-            result = json.loads(read_message(connection))
-        except (ConnectionResetError, BrokenPipeError, json.JSONDecodeError):
-            raise DriverError("The session's helper stopped (the app was closed or quit)")
-    if not result["ok"]:
-        raise DriverError(result["text"])
-    return result["text"]
+    helper = None
+    try:
+        with connection:
+            if until_helper_ends:
+                credentials = connection.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i"))
+                helper_pid = struct.unpack("3i", credentials)[0]
+                helper = os.pidfd_open(helper_pid)
+            try:
+                connection.sendall(json.dumps(dict(arguments, command=command)).encode() + b"\n")
+                result = json.loads(read_message(connection))
+            except (ConnectionResetError, BrokenPipeError, json.JSONDecodeError):
+                raise DriverError("The session's helper stopped (the app was closed or quit)")
+        if not result["ok"]:
+            raise DriverError(result["text"])
+        if helper is not None and not select.select([helper], [], [], HELPER_END_TIMEOUT_S)[0]:
+            raise DriverError("%s, but the session's helper (pid %d) hasn't ended after %d s; see %s"
+                              % (result["text"], helper_pid, HELPER_END_TIMEOUT_S, HELPER_LOG))
+        return result["text"]
+    finally:
+        if helper is not None:
+            os.close(helper)
 
 
 def helper_running():
@@ -1335,11 +1353,28 @@ def optick_report(raw, scopes, subtract, top, worst=0, thread_name=None):
 
 # ---------------------------------------------------------------------------------------------------------------------
 
+# rz-workflow gives this to the commands whose turn it is (.claude/workflow/config.json)
+EDITOR_TURN = "editor"
+
+
+def refuse_without_turn(command, action):
+    if os.environ.get("RZ_WORKFLOW_TURN") != EDITOR_TURN:
+        raise DriverError("One Editor runs at a time, and lanes wait in line for it. Run this instead, as a background "
+                          "command: %s. Its other options: python3 .claude/workflow/dev.py %s --help" % (command, action))
+
+
+def clean_up():
+    """What a session whose helper died left: its nested KWin, and the layout."""
+    ended = stop_leftover_nested()
+    return "not running%s%s" % ("; ended its nested KWin" if ended else "",
+                                "; imgui.ini restored" if restore_imgui_ini() else "")
+
+
 def refuse_if_running(app):
     if helper_running():
         raise DriverError("A session is running. Run: driver.py quit (or close)")
     if subprocess.run(["pgrep", "-x", app], capture_output=True).returncode == 0:
-        raise DriverError("%s is already running outside the driver. Close it first." % app)
+        raise DriverError("%s is already running outside the driver. Wait until whoever opened it closes it." % app)
 
 
 def command_launch(args, on_helper_started=None):
@@ -1348,6 +1383,8 @@ def command_launch(args, on_helper_started=None):
         if args.app != "Editor" or args.renderdoc:
             raise DriverError("--harness is the Editor's, and RenderDoc's capture key needs real keys: use one or the other")
         args.app = "EditorHarness"
+    if args.app != "Game":
+        refuse_without_turn("rz-workflow run [--scene X.scene] [--desktop] [-- <the app's arguments>]", "run")
     refuse_if_running(args.app)
     if args.nested and not args.harness:
         raise DriverError("--nested is for --harness sessions: nothing gives the nested KWin real input devices")
@@ -1392,7 +1429,7 @@ def command_launch(args, on_helper_started=None):
     while True:
         state = send("alive")
         if state.startswith("exited"):
-            raise DriverError("%s %s; see `driver.py log`" % (args.app, state))
+            raise DriverError("%s %s; see `driver.py log`" % (args.app, state.partition(" app=")[0]))
         try:
             info = send("info")
             if info.startswith(title_prefix):
@@ -1590,7 +1627,7 @@ def threadtest_run(parser, args, hardware_threads, workers, has_cgroup, capture)
     helpers = []
     try:
         command_launch(parser.parse_args(command), helpers.append)
-        pid = int(send("alive").rpartition("pid=")[2])
+        pid = int(send("alive").partition("pid=")[2].split()[0])
         phases = []
         for name, lane, is_busy in THREADTEST_PHASES:
             start, end, spent, load = threadtest_phase(pid, cpus, args.phase, lane, is_busy, has_cgroup, args.folder)
@@ -1647,6 +1684,7 @@ def threadtest_table(runs):
 
 
 def command_threadtest(parser, args):
+    refuse_without_turn("rz-workflow do threadtest [--threads 4,8,16] [--runs 2]", "threadtest")
     # Everything it needs, before anything starts
     try:
         counts = [int(count) for count in args.threads.split(",")]
@@ -1814,8 +1852,10 @@ def main():
             print(send("scroll", x=args.x, y=args.y, notches=args.notches))
         elif c == "key":
             print(send("key", keys=args.keys))
-        elif c in ("info", "alive", "quit"):
+        elif c in ("info", "alive"):
             print("not running" if c == "alive" and not helper_running() else send(c))
+        elif c == "quit":
+            print(send("quit", until_helper_ends=True))
         elif c == "state":
             print(send("state"))
         elif c == "object":
@@ -1831,7 +1871,7 @@ def main():
         elif c == "close-window":
             print(send("close_window", caption=args.caption))
         elif c == "close":
-            print(send("close", timeout=args.timeout))
+            print(send("close", until_helper_ends=True, timeout=args.timeout) if helper_running() else clean_up())
         elif c == "log":
             path = APP_LOG
             if args.engine:

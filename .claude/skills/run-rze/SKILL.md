@@ -16,6 +16,36 @@ the state between calls.
 - Visual Studio with the C++ workload. This was verified with VS 18 Community. **Build** below finds its MSBuild with `vswhere`.
 - An interactive desktop session. Without `-Harness`, the driver moves the real cursor and steals focus, so don't use the machine while it runs.
 
+## Opening the Editor: one at a time
+
+One Editor runs at a time on a machine, and lanes get it in the order they asked. **Open it with `rz-workflow run`, as a
+background command** (Bash tool, from your worktree), on Windows and Linux:
+
+```bash
+rz-workflow run --scene DrawLineTest.scene               # a harness session, off the desktop's mouse and keyboard
+rz-workflow run --scene Sponza.scene --settle 20 -- -gfxvalidation   # what follows -- goes to the app
+rz-workflow run --desktop --scene DrawLineTest.scene     # without the harness: real input, on the screen
+rz-workflow do threadtest --threads 4 --runs 5 --phase 8  # the thread test, which keeps its turn until it's done
+rz-workflow stop                                         # closes yours
+```
+
+- **It waits for its turn, then opens the Editor by itself.** The command ends once the Editor is up, so you're told. Its
+  output says your place in the line, and who has the Editor now. In the foreground it's ended after some minutes, and
+  loses its place.
+- **An Editor the user opened counts too** on Windows, from any worktree. On Linux only `run --desktop` and the thread test
+  wait for it. The off-screen sessions that `rz-workflow run` opens otherwise don't.
+- **Close yours as soon as your shots are taken,** and before you ask the user anything. Others may be waiting. Never close
+  one you didn't open.
+- **Run `rz-workflow stop` also if yours has closed already,** e.g. after Don't Save. It puts `imgui.ini` back, and leaves
+  alone an Editor that another lane has opened since.
+- **An Editor belongs to the worktree that opened it.** In the main checkout, which several sessions use, give an ID:
+  `rz-workflow run --owner RZE-424 --scene ...`, then `rz-workflow stop --owner RZE-424`.
+- **The rest is the driver's:** `shot`, `click` and the others below. Its own `launch` and `threadtest` refuse without a
+  turn. The options they describe are `rz-workflow run`'s too, spelled as `driver.py` spells them on both systems:
+  `python .claude/workflow/dev.py run --help`.
+- **A person who drives it by hand,** in a shell without `rz-workflow`, sets `RZ_WORKFLOW_TURN` to `editor` there first.
+  Lanes never do: it gets past the line.
+
 ## Build
 
 `rz-workflow setup` does all of this, and `rz-workflow build` only the build, on Windows and Linux. By hand, from the repo
@@ -37,7 +67,7 @@ $msbuild = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere
 
 ```powershell
 $d = '.\.claude\skills\run-rze\driver.ps1'
-& $d launch -Scene DrawLineTest.scene      # waits for the window title, then 5 s for assets to stream in
+# First, in Bash: rz-workflow run --desktop --scene DrawLineTest.scene   (waits its turn, then 5 s for assets)
 & $d shot                                  # -> $env:TEMP\rze-shots\<timestamp>.png
 & $d click -X 60 -Y 95                     # select "NeckMech" in the Object Browser
 & $d click -X 2328 -Y 263                  # tick "Mesh Bounds" (Debug Draw) in Object Inspector
@@ -51,7 +81,6 @@ $d = '.\.claude\skills\run-rze\driver.ps1'
 the window the way a user would:
 
 ```powershell
-& $d launch -Scene Sponza.scene -SettleSeconds 20
 & $d close                                 # closed code=0, or fails with the crash's exit code (e.g. 0xC0000005)
 ```
 
@@ -59,7 +88,7 @@ the window the way a user would:
 
 | command | what it does |
 |---|---|
-| `launch [-Scene X.scene] [-Config debug\|development\|retail] [-SettleSeconds 5] [-KeepImguiIni] [-AppArgs '...']` | Starts `Editor.exe -scene X`, or without `-Scene` just `Editor.exe`, which opens its own start scene (`RenderTest.scene`), with the working directory set to `RZE\_build\<config>` (`development` by default). `-AppArgs` is one string of more arguments for the app, after any `-scene`, e.g. `-AppArgs '-gfxvalidation'`; quote it, or PowerShell takes the leading `-` for one of the driver's own parameters. Refuses to start beside some other Editors ([below](#several-worktrees-at-once)). Backs up `RZE\Config\imgui.ini` first (below); `-KeepImguiIni` keeps the layout the run leaves instead. |
+| `launch [-Scene X.scene] [-Config debug\|development\|retail] [-SettleSeconds 5] [-KeepImguiIni] [-AppArgs '...']` | Starts `Editor.exe -scene X`, or without `-Scene` just `Editor.exe`, which opens its own start scene (`RenderTest.scene`), with the working directory set to `RZE\_build\<config>` (`development` by default). `-AppArgs` is one string of more arguments for the app, after any `-scene`, e.g. `-AppArgs '-gfxvalidation'`; quote it, or PowerShell takes the leading `-` for one of the driver's own parameters. `rz-workflow run` calls it: it needs a turn, and refuses while any Editor is open ([above](#opening-the-editor-one-at-a-time)). Backs up `RZE\Config\imgui.ini` first (below); `-KeepImguiIni` keeps the layout the run leaves instead. |
 | `shot [-Out path.png]` | Captures the client area only. Defaults to `$env:TEMP\rze-shots\`. |
 | `click -X -Y [-Mods ctrl,shift,alt]` | Left click. `-Mods` holds those keys around it, e.g. `-Mods ctrl` adds to the selection; harness sessions only (`dblclick` and `drag` take it too). |
 | `dblclick -X -Y` | Two left clicks close enough together to count as a double-click (two `click` calls are too far apart). Double-clicking an object in the Object Browser focuses the camera on it. |
@@ -69,6 +98,7 @@ the window the way a user would:
 | `key -Keys '...'` | `SendKeys` syntax. `'^a<value>{ENTER}'` replaces an ImGui number field. |
 | `info` | Window title and client size. |
 | `alive` | `running pid=N responding=True/False` or `not running`, for this worktree's Editor. |
+| `editors` | Every Editor open on the machine, one a line, with its worktree, when it started, and whether it was opened by hand; or `none`. |
 | `close [-TimeoutSeconds 30]` | Sends the window `WM_CLOSE`, like its close button, and waits for the process to exit. Prints `closed code=0`. Fails if the editor exits with any other code (a crash while shutting down), or is still open after the timeout. In that case it's left running, so `shot` can show why (the unsaved-changes prompt, an assert dialog), then `quit`. Only for an Editor that `launch` started, as `quit`. With no Editor open, it prints `not running` and puts `imgui.ini` back if a session left a backup. |
 | `quit` | Kills the Editor that `launch` started, and waits until the process is gone. Puts `imgui.ini` back, as `close` does; with no Editor running, it only does that. For an Editor opened by hand it fails and names its process ID, since that one may hold someone's unsaved work. |
 
@@ -82,22 +112,9 @@ a session left behind is put back by the next `launch`, which says so.
 
 ### Several worktrees at once
 
-Every command concerns the Editor of the worktree its `driver.ps1` is in. Each worktree has its own session, log and
-`imgui.ini` backup, in `RZE\_build\driver\`, so harness sessions in several worktrees run side by side.
-
-A session without `-Harness` uses the real cursor and the screen, so it has the desktop to itself:
-
-| `launch` | is refused while |
-|---|---|
-| `-Harness` | this worktree has an Editor open, or another worktree has a session without `-Harness` (every Editor raises its window as it starts, and would cover that one) |
-| without `-Harness` | any Editor or EditorHarness runs, in any worktree |
-
-- **The error names the worktree and the process ID.** Wait for that Editor. Never end one that another worktree or a
-  person opened.
-- An Editor opened by hand in another worktree doesn't stop a harness launch.
-- The session without `-Harness` is recorded in `%TEMP%\rze-driver\desktop-session.json`, where every worktree's driver
-  finds it.
-- The clipboard is still shared: a `^c` in a text field of one session changes what `^v` pastes in another.
+One Editor runs at a time, so lanes [wait in line](#opening-the-editor-one-at-a-time). Every command but `editors` concerns
+the Editor of the worktree its `driver.ps1` is in: each has its own session, log and `imgui.ini` backup, in
+`RZE\_build\driver\`. Never end an Editor that another worktree or a person opened.
 
 ### Harness sessions (`launch -Harness`)
 
@@ -111,7 +128,7 @@ beside it, `RZE/EditorHarness`): input, screenshots and questions go through the
 Use a plain `launch` only for what needs the real desktop: the title bar, Snap Layouts, focus, real-input checks.
 
 ```powershell
-& $d launch -Harness -Scene DrawLineTest.scene   # waits for "ready" and the window to maximize, then 5 s for assets
+# First, in Bash: rz-workflow run --scene DrawLineTest.scene   (waits its turn, for the maximized window, then 5 s)
 & $d click -X 1526 -Y 123                         # select NeckMech (1770x959 client; measure from a shot elsewhere)
 & $d click -X 1654 -Y 563; & $d key -Keys '^a45{ENTER}'   # Rotation Y = 45
 & $d object -Name NeckMech                        # "rotation": [0, 45, 0], components, parent, GUID
@@ -158,7 +175,7 @@ same phases and the same table. **Threads competing for the CPU**, under Linux's
 - **Leave the PC alone while it runs**, with nothing building. The Editor's window needs the focus, since Windows
   favours the focused program. Without it in a launch's quiet phase, the test stops and names the window that has
   it. If it's lost later, the output ends with a warning.
-- **At 4 hardware threads, use five runs:** `threadtest -Threads 4 -Runs 5 -Phase 8`, about 5 minutes.
+- **At 4 hardware threads, use five runs:** `rz-workflow do threadtest --threads 4 --runs 5 --phase 8`, about 5 minutes.
 - **How long threads waited for a CPU is sampled**, about every 1.2 ms. Windows counts it exactly only for
   administrators (event tracing). Against known waits, the samples read 2 to 28 ms a second low.
 - **The render thread is found by where it started:** the busiest of the threads that began in the C runtime, as the
@@ -214,8 +231,8 @@ It covers the undo history, parking, copy snapshots, selection, interaction trac
 ## Gotchas
 
 - **Never `ShowWindow(SW_RESTORE)` the editor to focus it.** On a maximized window it un-maximizes it (2560x1392 → 1584x892), the whole ImGui layout reflows, and every coordinate you measured is wrong. The driver only restores when the window is minimized.
-- **Graphics validation (the D3D11 debug layer, a GL debug context) is on by default in Debug only.** It costs CPU time in every API call, so Development leaves it off. `-gfxvalidation` turns it on there and `-gfxvalidation 0` turns it off in Debug: `driver.ps1 launch ... -AppArgs '-gfxvalidation'` on Windows, `driver.py launch ... -- -gfxvalidation` on Linux. The log says "Graphics validation is on" when it is.
-- **`-gfxliveobjects` logs the D3D11 objects still alive at shutdown** (`-AppArgs '-gfxliveobjects'`), and turns validation on to do it. Run to `close`, not `quit`: the report comes from the device's shutdown. It's one `[Warning] D3D11 (4xx): Live ID3D11...` line per object, then "N D3D11 objects outlived shutdown besides the device", or "No D3D11 objects outlived shutdown besides the device." The engine's own "encountered 0 live resources" counts only its resource handles, so it can't see these. OpenGL has no such report, so on Linux the flag only logs that.
+- **Graphics validation (the D3D11 debug layer, a GL debug context) is on by default in Debug only.** It costs CPU time in every API call, so Development leaves it off. `-gfxvalidation` turns it on there and `-gfxvalidation 0` turns it off in Debug: `rz-workflow run ... -- -gfxvalidation`. The log says "Graphics validation is on" when it is.
+- **`-gfxliveobjects` logs the D3D11 objects still alive at shutdown** (`rz-workflow run ... -- -gfxliveobjects`), and turns validation on to do it. Run to `close`, not `quit`: the report comes from the device's shutdown. It's one `[Warning] D3D11 (4xx): Live ID3D11...` line per object, then "N D3D11 objects outlived shutdown besides the device", or "No D3D11 objects outlived shutdown besides the device." The engine's own "encountered 0 live resources" counts only its resource handles, so it can't see these. OpenGL has no such report, so on Linux the flag only logs that.
 - **Debug draws are stripped from Retail builds.** `DebugDrawRenderStage` (debug lines, bounds boxes, the light's direction line, camera frustums) is only added when `RZE_RETAIL` isn't defined, so Debug and Development both show them.
 - **Everything reads assets from the source tree, not from `_build\<config>`.** The Editor, Game and SourceAssetBurner set `EDirectoryContext::Source`, so `Filepath` resolves paths against the folder above `_build\` (e.g. `RZE\Assets\Shaders\...`), whatever the working directory. Shader and asset edits take effect on the next launch with no copy step. This also means the shader in `RZE\Assets` is what runs: to capture a "before" image, revert or disable the change in the source file itself. Any `Assets\`/`Config\`/`ProjectData\` folders left under `_build\<config>` are stale copies from the old `AssetCpy.bat`, or empty `ProjectData\` trees the unit tests left before they cleaned up after themselves, and aren't read. `EDirectoryContext::Runtime` (beside the exe) is reserved for a packaged game.
 - **A `Filepath` built during static init resolves before `main` sets the context**, so it points beside the exe. Build paths where they're used, or as function-local statics.
@@ -229,9 +246,9 @@ It covers the undo history, parking, copy snapshots, selection, interaction trac
 ## Troubleshooting
 
 - **`'GenerateSolutions.bat' is not recognized as an internal or external command`**: you ran it through `cmd /c "cd /d ...\RZE & call GenerateSolutions.bat"` from PowerShell. That failed in this environment even though the file exists. Use `Push-Location RZE; & .\GenerateSolutions.bat` instead.
-- **Clicks land in the wrong place after the first one**: something un-maximized the window. Check `& $d info` for client size. Either re-maximize it or `quit` and `launch` again.
-- **`Editor.exe already running. Run: driver.ps1 quit`**: a previous session in this worktree left one open. Run
-  `& $d quit`. The refusals about other Editors don't suggest `quit`: see [Several worktrees at once](#several-worktrees-at-once).
+- **Clicks land in the wrong place after the first one**: something un-maximized the window. Check `& $d info` for client size. Either re-maximize it, or `quit` and open it again.
+- **`already open from this worktree`**: a previous session in this worktree left one open. Close
+  it with `rz-workflow stop`, or `& $d quit` if that stops at the unsaved-changes prompt.
 
 ## Linux (KDE Plasma on Wayland)
 
@@ -265,7 +282,7 @@ Snap Layouts, or RenderDoc's capture key.
 
 ```bash
 d=".claude/skills/run-rze/driver.py"
-$d launch --harness --nested --scene DrawLineTest.scene  # off-screen; waits until maximized, then 5 s for assets
+rz-workflow run --scene DrawLineTest.scene   # in the background: waits its turn; off-screen, then 5 s for assets
 $d click 2317 155                                # select NeckMech (coordinates: the nested layout reference, below)
 $d click 2444 803; $d key '^a45{ENTER}'          # Rotation Y = 45
 $d object NeckMech                               # "rotation": [0, 45, 0], components, parent, GUID
@@ -277,7 +294,7 @@ $d key '^z'; $d close                            # "closed code=0" once nothing'
 The same commands without `--harness` use real input instead:
 
 ```bash
-$d launch --scene DrawLineTest.scene          # waits for "RZEStudio - ..." in the title, then 5 s for assets
+rz-workflow run --desktop --scene DrawLineTest.scene   # in the background: waits its turn, then 5 s for assets
 $d shot                                       # -> $TMPDIR/rze-shots/<timestamp>.png (usually /tmp), client area only
 $d click 2317 155                             # select NeckMech (on the desktop, panels sit where your layout has them:
 $d click 2444 803; $d key '^a45{ENTER}'       #   check these against a `shot`) / Rotation Y = 45
@@ -291,7 +308,7 @@ downscales a 2560-wide image to 2000, so multiply what you measure by 1.28.
 
 | command | what it does |
 |---|---|
-| `launch [--harness] [--scene X.scene] [--config debug\|development\|retail] [--app Editor\|Game] [--settle 5] [--keep-imgui-ini] [--nested [--refresh 240]] [--output DP-2] [--cpus 0-3,16-19] [-- args...]` | Starts the app under the driver, from `_build/<config>` (`development` by default). Refuses if one is running. Backs up `RZE/Config/imgui.ini` first (below). `--harness` runs EditorHarness (above); it's the Editor's only, and can't be combined with `--renderdoc`. `--output` opens it on that monitor, and `--nested` (with `--harness`) off-screen in a KWin of its own (both below). `--cpus` runs it on those hardware threads only; the engine still sizes its worker pool for the whole CPU, so add `-- -workers N`. |
+| `launch [--harness] [--scene X.scene] [--config debug\|development\|retail] [--app Editor\|Game] [--settle 5] [--keep-imgui-ini] [--nested [--refresh 240]] [--output DP-2] [--cpus 0-3,16-19] [-- args...]` | Starts the app under the driver, from `_build/<config>` (`development` by default). `rz-workflow run` calls it: the Editor needs a turn ([above](#opening-the-editor-one-at-a-time)), a Game doesn't, but its session holds up the line for the Editor until it's closed. Refuses if one is running. Backs up `RZE/Config/imgui.ini` first (below). `--harness` runs EditorHarness (above); it's the Editor's only, and can't be combined with `--renderdoc`. `--output` opens it on that monitor, and `--nested` (with `--harness`) off-screen in a KWin of its own (both below). `--cpus` runs it on those hardware threads only; the engine still sizes its worker pool for the whole CPU, so add `-- -workers N`. |
 | `outputs` | The monitors `launch --output` takes, by KWin's name: `DP-1\t2560,0 2560x1440`. |
 | `state`, `object NAME`, `realinput on\|off` | Harness sessions only: the Editor's state (scene, modified, selection, undo, objects); one object's GUID, parent, components and transform; whether the real mouse and keyboard reach the app. |
 | `shot [--out path.png]` | With `--harness`, the frame read back from the back buffer (about 1 s, as it's encoded). Otherwise, it focuses the app and captures its client area (spectacle). |
@@ -299,11 +316,11 @@ downscales a 2560-wide image to 2000, so multiply what you measure by 1.28.
 | `drag X Y X2 Y2 [--button ...] [--mods ...]` | A drag in 10 steps, the modifiers held from before the press to after the release. |
 | `scroll X Y N` | N wheel notches at (X, Y); + is away from you (zooms the scene view in). |
 | `key KEYS` | SendKeys syntax, as `driver.ps1` takes: `^` Ctrl, `+` Shift, `%` Alt, `{ENTER}` `{TAB 3}` `{F5}` `{ESC}`, `~` Enter, `{+}` for a literal +. US layout. |
-| `info`, `alive` | The window's title and client area; `running pid=N` or `not running`. |
+| `info`, `alive` | The window's title and client area; `running pid=N app=EditorHarness in <worktree>` or `not running`. |
 | `windows [--all]` | Windows opened since `launch` (e.g. the Game, or Dolphin from "Show in Explorer"). |
 | `close-window CAPTION` | Closes a window opened since `launch`, by its exact caption. Never one that was already open. |
 | `close [--timeout 30]` | Closes the app's window as a user would and waits: `closed code=0`, or an error with the code. Stops at the unsaved-changes prompt (see `shot`), so `quit` after edits. |
-| `quit` | Kills the app, like `driver.ps1 quit`. |
+| `quit` | Kills the app, like `driver.ps1 quit`. Like `close`, it returns once the whole session has ended, an off-screen KWin too. |
 | `log [-n 40] [--grep TEXT] [--engine]` | The app's output. A Game launched from the Editor writes here too. `--engine` reads the newest `RZE/Logs/RZELOG_*.txt` instead. |
 | `clip get`, `clip set TEXT` | The system clipboard (wl-paste, wl-copy), to check ImGui's copy and paste. |
 | `optick [--seconds 2] [--out raw.bin] [--scopes A,B] [--subtract C] [--top N] [--worst N] [--thread NAME]` | Takes an Optick capture over the network, as Optick's viewer does, and counts what arrived. Debug and Development only. With `--scopes`, also decodes it: the main thread's frames (mean, median, p95, p99) and each scope's time a frame and share of the frame; `--subtract` takes those scopes' time off each frame first (e.g. `ObjectBrowserPanel::Draw(`, whose cost grows with the scene); `--top` lists the costliest scopes, and `--worst` the longest frames with what took their time. `--thread "Render Thread"` reports on that thread instead: its frames are its batches of commands. A name matches any scope containing it, as `OPTICK_EVENT()` names scopes by signature (`void GameScene::Update()`). Launch with `-- -vsync 0`, or a fast frame measures the display's refresh. A capture now and then arrives empty (only a handshake); take it again. |
