@@ -39,6 +39,28 @@ flowchart TD
 Prefer the harness for anything inside the Editor, and a nested session for a smoke test while the machine is in use.
 Use OS input for what needs the real desktop.
 
+## One Editor at a time
+
+Several worktrees share a machine, and one Editor runs on it at a time. The rest wait in line, first come, first served.
+The line is in the shared `rz` plugin (from 0.13.0), and `.claude/workflow/config.json` names the commands that use it:
+- **`rz-workflow run`** waits for its turn, opens the Editor through the driver's `launch`, and returns once it's up. While it
+  waits, it says its place in the line, and who has the Editor and since when.
+- **`rz-workflow do threadtest`** shares that turn, and keeps it through all of its launches.
+- **`rz-workflow stop`** closes the Editor that its owner opened, and puts `imgui.ini` back. If that Editor has closed
+  already, it only does the second part, and leaves alone one that somebody else has opened since.
+
+**The owner** is the worktree. Where several sessions share one, `--owner <id>` on `run` and `stop` tells them apart.
+
+**What counts as open** comes from `dev.py running`:
+- **On Windows** it's every worktree's Editor, and one opened by hand (`driver.ps1 editors`). A harness session whose app has
+  exited counts until it's closed, or for about a minute.
+- **On Linux** it's the driver's session, of which there's one for the machine
+  ([RZE-403](https://linear.app/rze/issue/RZE-403)). An Editor opened by hand holds up only what opens on the desktop too:
+  `run --desktop` and the thread test. A Game under the driver holds up the line as well.
+
+**The drivers' own `launch` and `threadtest`** refuse without a turn, which they see in `RZ_WORKFLOW_TURN`. `driver.py`'s
+`launch --app Game` doesn't need one. Nothing stops a person from opening an Editor while a lane has one.
+
 ## EditorHarness
 
 `EditorHarness/Src/` is an executable that links `EditorLib` the way the Editor does (`EditorLib.LinkWhole`, see
@@ -287,7 +309,8 @@ otherwise. Each launch is limited to that many hardware threads, with the worker
   when the file was written.
 - **The table** has frame times, p99 for each run, jobs a second, and how long the main and render threads were ready
   but had no CPU. On Linux that last one is the kernel's own count (`/proc/<pid>/task/<tid>/schedstat`).
-- **It checks its options and tools before launching,** and refuses if a session is already running.
+- **It checks its options and tools before launching,** and refuses without the Editor's turn
+  ([above](#one-editor-at-a-time)) or if a session is already running.
 - **Stopping it is safe.** On Linux, Ctrl+C, SIGTERM or closing the terminal ends its own session and puts `imgui.ini`
   back.
 
@@ -339,20 +362,17 @@ Each call is a process of its own, and does one action.
 - A process that has just exited is still listed by Windows for a moment, so a `launch` right after a `close` waits up
   to 5 s for it to go.
 
-**Several worktrees.** Lanes on Windows can each drive an Editor at the same time.
+**Several worktrees.** Each has a driver of its own, and they take turns ([above](#one-editor-at-a-time)).
 - **State per worktree:** the session file, the app log and the `imgui.ini` backup are in the worktree's
   `RZE\_build\driver\`. `rz-workflow run` and `stop` find the session there too, through `dev.py`.
 - **Whose Editor it is** comes from the path of its exe (`Get-Editors`), so a command never reaches another worktree's.
-- **OS mode has the desktop to itself.** Its session is recorded in `%TEMP%\rze-driver\desktop-session.json`, where
-  every worktree's driver sees it. `launch` without `-Harness` is refused while any other Editor runs. `launch -Harness`
-  is refused while another worktree has an OS mode session, since every Editor raises its window as it starts and would
-  cover it. This is a check, not a lock: two launches within a second or two of each other can both pass.
+- **`launch` is refused while any Editor is open,** in either mode. `rz-workflow` has checked that just before, but
+  somebody can have opened one by hand since.
+- **An OS mode session** is recorded in `%TEMP%\rze-driver\desktop-session.json`, where every worktree's driver sees it.
 - **`close` and `quit` end only what `launch` started.** They fail for any other Editor in the worktree and name its
   process ID, since it may hold someone's unsaved work.
 - **A recorded process ID counts only with its start time,** because Windows gives IDs out again. If a helper was
   killed, the next call ends the harness it left.
-
-On Linux there's still one session for the machine ([RZE-403](https://linear.app/rze/issue/RZE-403)).
 
 ### `imgui.ini` is put back
 
@@ -363,7 +383,8 @@ left. When there was no file, they record that (`imgui.ini.absent`, beside the b
 file the run wrote, so the next run builds the default layout again; the CI smoke test (`editor_smoke.py`) does the
 same. `--keep-imgui-ini` (`-KeepImguiIni`) keeps a run's layout: nothing is backed up, but a dead session's backup is
 still restored first, at `launch`. Left on disk, `close` would restore it over the layout being kept.
-- **`driver.py`**: `close` and `quit` restore it, and so does the helper if the session ends any other way. A nested
+- **`driver.py`**: `close` and `quit` restore it, and so does the helper if the session ends any other way. If the helper was
+  killed, `close` still restores it. Both return once the whole session has ended, a nested KWin included. A nested
   session runs with `nested-imgui.ini` in its place ([A layout of its own](#a-layout-of-its-own)).
 - **`driver.ps1`**: the backup is a file, `RZE\_build\driver\imgui.ini.backup`, since no process lasts the session in
   OS mode. `close` and `quit` restore it; a `close` that stops at the prompt keeps it until the app has exited.
@@ -389,5 +410,6 @@ affects Windows. Results from before the checks moved to Linear (2026-11-14) are
 - `EditorHarness/EditorHarness.sharpmake.cs`
 - `Editor/Src/EditorApp.h` (`GetContext`), `Modules/Rendering/Src/Rendering/Renderer.h` (`ReadBackBuffer`)
 - `.claude/skills/run-rze/SKILL.md`, `driver.py`, `driver.ps1`, `threadtest.ps1`, `nested-imgui.ini`
+- `.claude/workflow/config.json` and `dev.py` (`rz-workflow`'s commands)
 - `Tools/Linux/LaunchOnOutput.py` (`--output`)
 - `.claude/WindowsChecks.md`
